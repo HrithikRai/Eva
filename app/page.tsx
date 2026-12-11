@@ -1,3 +1,5 @@
+import Upload from "./upload";
+
 export default function Home() {
   return (
     <main style={{ maxWidth: 560, margin: "4rem auto", padding: "0 1rem" }}>
@@ -6,6 +8,7 @@ export default function Home() {
         Eva explains your medical reports in plain language. It is not medical
         advice.
       </p>
+      <Upload />
     </main>
   );
 }
