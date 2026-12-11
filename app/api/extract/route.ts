@@ -1,5 +1,8 @@
 import { isGeminiKeyConfigured } from "@/lib/env";
+import { explainValues } from "@/lib/explain";
 import { ExtractError, extractValues } from "@/lib/extract";
+
+export const maxDuration = 60;
 
 const TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -22,7 +25,7 @@ export async function POST(request: Request) {
 
   try {
     const values = await extractValues(new Uint8Array(await file.arrayBuffer()), file.type);
-    return Response.json({ values });
+    return Response.json(await explainValues(values));
   } catch (e) {
     if (e instanceof ExtractError) return fail(e.status, e.message);
     return fail(502, "Eva couldn't read this report. Please try again.");

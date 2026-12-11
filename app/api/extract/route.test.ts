@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/model", () => ({ extractReport: vi.fn() }));
-import { extractReport } from "@/lib/model";
+vi.mock("@/lib/model", () => ({ extractReport: vi.fn(), explainValues: vi.fn() }));
+import { explainValues, extractReport } from "@/lib/model";
 import { POST } from "./route";
 
 const model = vi.mocked(extractReport);
+const explain = vi.mocked(explainValues);
 const SECRET = "SecretAnalyteXYZ";
 const out = {
   isLabReport: true,
@@ -21,6 +22,7 @@ const pdf = (n = 10) => new File([new Uint8Array(n)], "r.pdf", { type: "applicat
 beforeEach(() => {
   vi.stubEnv("GEMINI_API_KEY", "k");
   model.mockReset();
+  explain.mockReset();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -40,13 +42,33 @@ describe("POST /api/extract", () => {
     expect((await r.json()).error).toMatch(/busy/);
   });
 
+  it("502 when the model fails", async () => {
+    model.mockRejectedValue(new Error("boom"));
+    expect((await send(pdf())).status).toBe(502);
+  });
+
+  it("200 explained shape", async () => {
+    model.mockResolvedValue(out);
+    explain.mockResolvedValue({ summary: "Hi", items: [{ urgent: true, aboutTest: "a", generalContext: "b" }] });
+    const body = await (await send(pdf())).json();
+    expect(body).toMatchObject({ summary: "Hi", explained: true });
+    expect(body.values[0]).toMatchObject({ name: SECRET, urgent: true, aboutTest: "a", generalContext: "b" });
+  });
+
+  it("explain not called when extraction fails", async () => {
+    model.mockResolvedValue({ isLabReport: false, values: [] });
+    expect((await send(pdf())).status).toBe(422);
+    expect(explain).not.toHaveBeenCalled();
+  });
+
   it("200 shape, and nothing is logged", async () => {
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
     model.mockResolvedValue(out);
     const r = await send(pdf());
     expect(r.status).toBe(200);
     const body = await r.json();
-    expect(body.values[0]).toMatchObject({ name: SECRET, flag: "high", flagSource: "computed" });
+    expect(body).toMatchObject({ explained: false, summary: "" });
+    expect(body.values[0]).toMatchObject({ name: SECRET, flag: "high", flagSource: "computed", urgent: false });
     model.mockRejectedValue(new Error(SECRET));
     await send(pdf());
     const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
