@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { CHAT_ERROR, CHAT_GREETING, CHAT_PRIVACY, CHAT_STARTERS } from "@/lib/copy";
+import { CHAT_ERROR, CHAT_GREETING, CHAT_PRIVACY, CHAT_STARTERS, MIC_ERROR, MIC_ERRORS } from "@/lib/copy";
 import { SourceSchema, type ChatMessage, type ReportResponse, type Source } from "@/lib/schema";
+import { getRecognition, speak, stopSpeaking, unlockSpeech, type Recognition } from "@/lib/speech";
 import Eva from "./eva";
 
 function parseSources(json: string | undefined): Source[] {
@@ -50,19 +51,95 @@ export default function Chat({ reports, messages, onMessages }: Props) {
   const [partial, setPartial] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
+  const [speaking, setSpeaking] = useState<number | null>(null); // index of the reply being read
+  const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const recRef = useRef<Recognition | null>(null); // non-null while listening
+  const dictated = useRef(false); // the text in the box used the mic
+  const aloud = useRef(false); // read the reply to the last question, also after "Try again"
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null); // non-null while a request runs
   // A question with no reply and nothing running means it failed, also after a reload.
   const failed = !busy && messages.at(-1)?.role === "user";
+  // Chat contents render only while open, so only in the browser.
+  const Mic = open ? getRecognition() : null;
+  const canSpeak = open && "speechSynthesis" in window;
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    // Chrome can keep talking after a reload.
+    const hushOnLeave = () => { stopSpeaking(); setSpeaking(null); };
+    window.addEventListener("pagehide", hushOnLeave);
+    return () => {
+      window.removeEventListener("pagehide", hushOnLeave);
+      abortRef.current?.abort();
+      recRef.current?.abort();
+      stopSpeaking();
+    };
+  }, []);
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
   }, [open, messages, partial, error]);
 
+  function hush() {
+    stopSpeaking();
+    setSpeaking(null);
+  }
+
+  // Detach first: late results must not refill the box.
+  function stopMic() {
+    const rec = recRef.current;
+    if (!rec) return;
+    recRef.current = null;
+    rec.onresult = rec.onerror = rec.onend = null;
+    rec.abort();
+    setListening(false);
+  }
+
+  function toggleMic() {
+    if (recRef.current) return recRef.current.stop(); // keeps what was heard
+    if (!Mic) return;
+    hush();
+    setMicError(null);
+    const rec = new Mic();
+    rec.lang = "en-IN";
+    rec.interimResults = true;
+    rec.continuous = false;
+    const before = input.trimEnd();
+    rec.onresult = (e) => {
+      const heard = Array.from(e.results, (r) => r[0].transcript).join("").trim();
+      if (!heard) return;
+      dictated.current = true;
+      setInput([before, heard].filter(Boolean).join(" ").slice(0, 2000));
+    };
+    rec.onerror = (e) => {
+      if (e.error !== "aborted") setMicError(MIC_ERRORS[e.error] ?? MIC_ERROR);
+    };
+    rec.onend = () => {
+      recRef.current = null;
+      setListening(false);
+    };
+    try {
+      rec.start();
+    } catch {
+      return setMicError(MIC_ERROR);
+    }
+    recRef.current = rec;
+    setListening(true);
+  }
+
+  function read(i: number, content: string) {
+    stopMic();
+    setSpeaking(i);
+    speak(content, () => setSpeaking(null));
+  }
+
   async function ask(history: ChatMessage[]) {
+    stopMic();
+    hush();
+    setMicError(null);
+    if (aloud.current) unlockSpeech(); // still inside the tap
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
@@ -95,6 +172,7 @@ export default function Chat({ reports, messages, onMessages }: Props) {
       if (!content.trim()) return setError(CHAT_ERROR);
       onMessages([...history, { role: "assistant", content, sources: parseSources(json) }]);
       setAnnounce(content);
+      if (aloud.current && canSpeak) read(history.length, content);
     } catch {
       if (!ctrl.signal.aborted) setError(CHAT_ERROR);
     } finally {
@@ -110,6 +188,8 @@ export default function Chat({ reports, messages, onMessages }: Props) {
     const history: ChatMessage[] = [...messages, { role: "user", content }];
     onMessages(history);
     setInput("");
+    aloud.current = dictated.current;
+    dictated.current = false;
     ask(history);
   }
 
@@ -127,7 +207,13 @@ export default function Chat({ reports, messages, onMessages }: Props) {
         className="chat"
         ref={dialogRef}
         aria-label="Ask Eva"
-        onClose={() => { setOpen(false); openRef.current?.focus({ preventScroll: true }); }}
+        onClose={() => {
+          stopMic();
+          hush();
+          if (abortRef.current) aloud.current = false; // a reply that arrives now stays silent
+          setOpen(false);
+          openRef.current?.focus({ preventScroll: true });
+        }}
       >
         {open && (
           <>
@@ -146,9 +232,16 @@ export default function Chat({ reports, messages, onMessages }: Props) {
                 </>
               )}
               {messages.map((m, i) => (
-                <div key={i} className="bubble" data-role={m.role}>
-                  {m.role === "user" ? <p>{m.content}</p> : <Reply content={m.content} sources={m.sources} />}
-                </div>
+                <Fragment key={i}>
+                  <div className="bubble" data-role={m.role}>
+                    {m.role === "user" ? <p>{m.content}</p> : <Reply content={m.content} sources={m.sources} />}
+                  </div>
+                  {canSpeak && m.role === "assistant" && (
+                    <button className="listen" type="button" onClick={() => (speaking === i ? hush() : read(i, m.content))}>
+                      {speaking === i ? "Stop" : "Listen"}
+                    </button>
+                  )}
+                </Fragment>
               ))}
               {busy && <div className="bubble"><p>{partial || "Thinking…"}</p></div>}
               {failed && (
@@ -159,15 +252,33 @@ export default function Chat({ reports, messages, onMessages }: Props) {
               )}
             </div>
             <p className="sr-only" aria-live="polite">{announce}</p>
+            <p className="mic-status" role="status">{listening ? "Listening…" : micError}</p>
             <form className="chat-form" onSubmit={(e) => { e.preventDefault(); send(input); }}>
               <input
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  if (!e.target.value) dictated.current = false;
+                  setInput(e.target.value);
+                }}
+                readOnly={listening}
                 maxLength={2000}
                 placeholder="Type a health question"
                 aria-label="Your question"
                 enterKeyHint="send"
               />
+              {Mic && (
+                <button
+                  className="mic"
+                  type="button"
+                  aria-pressed={listening}
+                  disabled={busy}
+                  onClick={toggleMic}
+                >
+                  <span aria-hidden="true">🎤</span>
+                  {/* Not aria-label: "Speak your question" would also match the box's label "Your question". */}
+                  <span className="sr-only">{listening ? "Stop listening" : "Speak your question"}</span>
+                </button>
+              )}
               <button className="btn" type="submit" disabled={busy}>Send</button>
             </form>
             <p className="chat-note">{CHAT_PRIVACY}</p>

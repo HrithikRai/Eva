@@ -27,7 +27,14 @@ export const CHAT_STARTERS = [
   "What does a reference range mean?",
 ];
 export const CHAT_PRIVACY =
-  "Your messages and report values are sent to Google's Gemini. For medicine or diagnosis questions, medical terms are searched at the US National Library of Medicine.";
+  "Your messages and report values are sent to Google's Gemini. For medicine or diagnosis questions, medical terms are searched at the US National Library of Medicine. If you use voice, your browser's speech service (from Google, Apple or Microsoft, for example) may receive what you say and the replies read aloud.";
+export const MIC_ERROR = "Voice input isn't working right now. You can type your question.";
+const MIC_BLOCKED = "The microphone is blocked. Allow it in your browser, or type your question.";
+export const MIC_ERRORS: Record<string, string> = {
+  "not-allowed": MIC_BLOCKED,
+  "service-not-allowed": MIC_BLOCKED,
+  "no-speech": "I didn't hear anything. Tap the mic to try again.",
+};
 export const CHAT_ERROR = "Eva couldn't answer just now.";
 export const REPORT_LIMIT_NOTE = "You've added 5 reports, the most for one visit. Start over to add new ones.";
 export const START_OVER_CONFIRM = "Start over? This clears your reports and chat.";

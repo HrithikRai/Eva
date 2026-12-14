@@ -1,5 +1,5 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { generateText, isStepCount, NoObjectGeneratedError, Output, streamText, tool } from "ai";
+import { APICallError, generateText, isStepCount, NoObjectGeneratedError, Output, streamText, tool, wrapLanguageModel } from "ai";
 import { z } from "zod";
 import { chatPrompt } from "@/prompts/chat";
 import { EXTRACT_PROMPT } from "@/prompts/extract";
@@ -7,16 +7,46 @@ import { RawExtractionSchema, type ChatRequest, type Source } from "./schema";
 import { searchMedical } from "./sources";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const BACKUP_MODEL = "gemini-3.1-flash-lite";
+
+// Gemini answers 503 when one model is overloaded; another model usually still works.
+function geminiModel() {
+  const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
+  const backup = google(BACKUP_MODEL);
+  const onOverload = <T>(e: unknown, retry: () => T) => {
+    if (APICallError.isInstance(e) && e.statusCode === 503) return retry();
+    throw e;
+  };
+  return wrapLanguageModel({
+    model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
+    middleware: {
+      specificationVersion: "v4",
+      wrapGenerate: async ({ doGenerate, params }) => {
+        try {
+          return await doGenerate();
+        } catch (e) {
+          return onOverload(e, () => backup.doGenerate(params));
+        }
+      },
+      wrapStream: async ({ doStream, params }) => {
+        try {
+          return await doStream();
+        } catch (e) {
+          return onOverload(e, () => backup.doStream(params));
+        }
+      },
+    },
+  });
+}
 
 // The only module that talks to the model provider. Returns undefined when output fails schema validation.
 export async function extractReport(bytes: Uint8Array, mediaType: string): Promise<unknown> {
-  const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   try {
     const { output } = await generateText({
-      model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
+      model: geminiModel(),
       system: EXTRACT_PROMPT,
       output: Output.object({ schema: RawExtractionSchema }),
-      maxRetries: 0, // one request per upload; a retried 429 would also lose its status
+      maxRetries: 0, // no same-model retries (503 goes to the backup); a retried 429 would also lose its status
       messages: [{ role: "user", content: [{ type: "file", data: bytes, mediaType }] }],
     });
     return output;
@@ -32,10 +62,9 @@ export async function* streamAnswer(
   reports: ChatRequest["reports"],
   abortSignal?: AbortSignal,
 ): AsyncGenerator<string> {
-  const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   const sources: Source[] = [];
   const { stream } = streamText({
-    model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
+    model: geminiModel(),
     instructions: chatPrompt(reports),
     messages,
     tools: {

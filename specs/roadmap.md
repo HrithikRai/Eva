@@ -12,7 +12,7 @@ Each item ships and tests on its own. Phase 1 is the thinnest end-to-end slice.
 ## Phase 2: Talk to Eva
 
 - [x] 5. Streaming text chat grounded in the extracted report.
-- [ ] 6. Voice: speech-to-text input and spoken replies, text fallback.
+- [x] 6. Voice: speech-to-text input and spoken replies, text fallback.
 
 ## Phase 3: Scans, trust, polish
 

@@ -151,5 +151,10 @@ h1, h2, h3 { font-family: var(--font-head); line-height: 1.2; }
 .chat-form input { flex: 1; min-width: 0; min-height: 48px; padding: 0 0.75rem; font: inherit; color: inherit; background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius-sm); }
 .chat-form .btn { padding: 0.5rem 1rem; }
 .chat-form .btn:disabled { opacity: 0.6; cursor: default; }
+.listen { flex: none; align-self: flex-start; min-width: 44px; min-height: 44px; margin-top: -0.5rem; padding: 0 1rem; font: inherit; color: var(--brand); background: none; border: 2px solid var(--line); border-radius: 999px; cursor: pointer; }
+.mic-status { padding: 0 1rem; font-size: 0.95rem; color: var(--muted); }
+.mic { position: relative; flex: none; width: 48px; min-height: 48px; font-size: 1.25rem; background: var(--surface); border: 2px solid var(--brand); border-radius: 50%; cursor: pointer; }
+.mic[aria-pressed="true"] { background: var(--brand); }
+.mic:disabled { opacity: 0.6; cursor: default; }
 .chat-note { padding: 0 1rem max(0.5rem, env(safe-area-inset-bottom)); font-size: 0.85rem; color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
