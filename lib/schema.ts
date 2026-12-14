@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+export const LangSchema = z.enum(["en", "hi"]);
+export type Lang = z.infer<typeof LangSchema>;
+
 // What the model returns: printed facts only. No patient-identity fields by design.
 export const RawValueSchema = z.object({
   name: z.string().min(1),
@@ -90,6 +93,9 @@ export const ReportResponseSchema = z.object({
   summary: z.string(),
   explained: z.boolean(),
   values: z.array(ExplainedValueSchema),
+  // Absent means English. translation holds collectTexts() of this report in the other language.
+  lang: LangSchema.optional(),
+  translation: z.array(z.string()).optional(),
 });
 
 export type ExplainedValue = z.infer<typeof ExplainedValueSchema>;
@@ -108,6 +114,7 @@ export const ChatMessageSchema = z.object({
 export const SessionSchema = z.object({
   reports: z.array(ReportResponseSchema).max(MAX_REPORTS),
   messages: z.array(ChatMessageSchema),
+  lang: LangSchema.optional(),
 });
 
 export const ChatRequestSchema = z.object({
@@ -130,6 +137,12 @@ export const ChatRequestSchema = z.object({
       }),
     )
     .max(MAX_REPORTS),
+  lang: LangSchema.optional(),
+});
+
+export const TranslateRequestSchema = z.object({
+  texts: z.array(z.string().min(1).max(2000)).min(1).max(500),
+  lang: LangSchema,
 });
 
 export type Source = z.infer<typeof SourceSchema>;

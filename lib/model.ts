@@ -3,7 +3,9 @@ import { APICallError, generateText, isStepCount, NoObjectGeneratedError, Output
 import { z } from "zod";
 import { chatPrompt } from "@/prompts/chat";
 import { EXTRACT_PROMPT } from "@/prompts/extract";
-import { RawExtractionSchema, type ChatRequest, type Source } from "./schema";
+import { HINDI_SAFETY, HINDI_STYLE } from "@/prompts/hindi";
+import { translatePrompt } from "@/prompts/translate";
+import { RawExtractionSchema, type ChatRequest, type Lang, type Source } from "./schema";
 import { searchMedical } from "./sources";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -39,12 +41,16 @@ function geminiModel() {
   });
 }
 
+const HINDI_EXTRACT = `Write summary, aboutTest, generalContext, plain, scan.bodyPart, scan.visible and scan.areaToAsk in Hindi. Keep test names, values, units, ranges, quotes, scan.type and reportDate exactly as the rules above say. In image fields never write a disease name or a verdict such as सामान्य.
+${HINDI_STYLE}
+${HINDI_SAFETY}`;
+
 // The only module that talks to the model provider. Returns undefined when output fails schema validation.
-export async function extractReport(bytes: Uint8Array, mediaType: string): Promise<unknown> {
+export async function extractReport(bytes: Uint8Array, mediaType: string, lang?: Lang): Promise<unknown> {
   try {
     const { output } = await generateText({
       model: geminiModel(),
-      system: EXTRACT_PROMPT,
+      system: lang === "hi" ? `${EXTRACT_PROMPT}\n\n${HINDI_EXTRACT}` : EXTRACT_PROMPT,
       output: Output.object({ schema: RawExtractionSchema }),
       maxRetries: 0, // no same-model retries (503 goes to the backup); a retried 429 would also lose its status
       messages: [{ role: "user", content: [{ type: "file", data: bytes, mediaType }] }],
@@ -56,16 +62,33 @@ export async function extractReport(bytes: Uint8Array, mediaType: string): Promi
   }
 }
 
+export async function translateTexts(texts: string[], lang: Lang): Promise<string[] | undefined> {
+  try {
+    const { output } = await generateText({
+      model: geminiModel(),
+      system: translatePrompt(lang),
+      output: Output.object({ schema: z.object({ texts: z.array(z.string()) }) }),
+      maxRetries: 0,
+      prompt: JSON.stringify(texts),
+    });
+    return output.texts;
+  } catch (e) {
+    if (NoObjectGeneratedError.isInstance(e)) return undefined;
+    throw e;
+  }
+}
+
 // Yields the reply as it arrives, then "\u001e" + sources JSON if a search found any. Throws on any failure.
 export async function* streamAnswer(
   messages: ChatRequest["messages"],
   reports: ChatRequest["reports"],
   abortSignal?: AbortSignal,
+  lang?: Lang,
 ): AsyncGenerator<string> {
   const sources: Source[] = [];
   const { stream } = streamText({
     model: geminiModel(),
-    instructions: chatPrompt(reports),
+    instructions: chatPrompt(reports, lang),
     messages,
     tools: {
       searchMedical: tool({

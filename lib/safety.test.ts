@@ -14,3 +14,18 @@ describe("findUnsafe", () => {
     "This one is right where it should be, good news.",
   ])("passes %s", (t) => expect(findUnsafe(t)).toBeNull());
 });
+
+describe("findUnsafe in Hindi", () => {
+  // Both Unicode forms of the nukta letters.
+  it.each([
+    "आपको डायबिटीज़ है", "यह निदान है", "रोज़ की खुराक", "रोज़ की \u0959ुराक", "डोज़ बढ़ाएँ", "500 मिलीग्राम", "500 मि.ग्रा",
+    "यह दवा लें", "दवा बंद करें", "एनीमिया से पीड़ित", "एनीमिया से पी\u095Cित", "आपको खून की कमी है",
+  ])("flags %s", (t) => {
+    expect(findUnsafe(t.normalize("NFC"))).not.toBeNull();
+    expect(findUnsafe(t.normalize("NFD"))).not.toBeNull();
+  });
+
+  it.each([
+    "आपका Hemoglobin सामान्य से थोड़ा कम है।", "इस बारे में अपने डॉक्टर से बात करें।", "आपका नतीजा 110 mg/dL है।",
+  ])("passes %s", (t) => expect(findUnsafe(t)).toBeNull());
+});

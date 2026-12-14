@@ -11,8 +11,9 @@ const out = {
   values: [{ name: SECRET, value: "5", numericValue: 5, unit: "mg", rangeText: "1-3", rangeLow: 1, rangeHigh: 3, printedFlag: null }],
 };
 
-const send = (file?: File) => {
+const send = (file?: File, lang?: string) => {
   const fd = new FormData();
+  if (lang) fd.set("lang", lang);
   if (file) fd.set("file", file);
   return POST(new Request("http://x/api/extract", { method: "POST", body: fd }));
 };
@@ -38,6 +39,14 @@ describe("POST /api/extract", () => {
     const r = await send(pdf());
     expect(r.status).toBe(429);
     expect((await r.json()).error).toMatch(/busy/);
+  });
+
+  it("passes lang to the model and answers errors in Hindi", async () => {
+    model.mockRejectedValue(new Error("boom"));
+    const r = await send(pdf(), "hi");
+    expect((await r.json()).error).toMatch(/[\u0900-\u097F]/);
+    expect(model.mock.calls[0][2]).toBe("hi");
+    expect((await (await send(undefined, "hi")).json()).error).toMatch(/[\u0900-\u097F]/);
   });
 
   it("502 when the model fails", async () => {

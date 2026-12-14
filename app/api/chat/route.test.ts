@@ -91,6 +91,15 @@ describe("POST /api/chat", () => {
     expect((await res.json()).error).toMatch(/busy/);
   });
 
+  it("adds the Hindi block and answers errors in Hindi for lang=hi", async () => {
+    const m = model(text("ok"));
+    await (await send({ ...body(), lang: "hi" })).text();
+    await (await send(body())).text();
+    expect(m.doStreamCalls.map((c) => JSON.stringify(c.prompt[0]).includes("Devanagari"))).toEqual([true, false]);
+    model(rateLimit());
+    expect((await (await send({ ...body(), lang: "hi" })).json()).error).toMatch(/[\u0900-\u097F]/);
+  });
+
   it("502 on other failures and on an empty answer", async () => {
     model(new Error("boom"));
     expect((await send(body())).status).toBe(502);

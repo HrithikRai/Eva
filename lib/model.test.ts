@@ -7,7 +7,7 @@ vi.mock("@ai-sdk/google", () => ({
   createGoogleGenerativeAI: () => (id: string) => (id === "gemini-3.1-flash-lite" ? h.backup : h.model),
 }));
 import { extractValues } from "./extract";
-import { streamAnswer } from "./model";
+import { extractReport, streamAnswer, translateTexts } from "./model";
 
 const overloaded = async (): Promise<never> => {
   throw new APICallError({ message: "high demand", url: "x", requestBodyValues: {}, statusCode: 503, isRetryable: true });
@@ -60,4 +60,17 @@ it("an overloaded model falls back to the backup in chat", async () => {
   let reply = "";
   for await (const part of streamAnswer([{ role: "user", content: "Hi" }], [])) reply += part;
   expect(reply).toBe("Hello.");
+});
+
+it("adds the Hindi block to the system prompt only for hi", async () => {
+  const model = new MockLanguageModelV4({
+    doGenerate: async () => ({ content: [{ type: "text", text: '{"texts":["a"]}' }], finishReason, usage, warnings: [] }),
+  });
+  h.model = model;
+  await extractReport(new Uint8Array([1]), "application/pdf", "hi");
+  await extractReport(new Uint8Array([1]), "application/pdf");
+  await translateTexts(["a"], "hi");
+  await translateTexts(["a"], "en");
+  const hindi = model.doGenerateCalls.map((c) => JSON.stringify(c.prompt[0]).includes("Devanagari"));
+  expect(hindi).toEqual([true, false, true, false]);
 });

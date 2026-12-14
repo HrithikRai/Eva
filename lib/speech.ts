@@ -23,7 +23,7 @@ export function speechChunks(text: string): string[] {
   const chunks: string[] = [];
   while (rest.length > 200) {
     const head = rest.slice(0, 201);
-    const sentence = head.match(/^.*[.!?](?= )/)?.[0].length;
+    const sentence = head.match(/^.*[.!?।](?= )/)?.[0].length;
     const space = head.lastIndexOf(" ");
     const cut = sentence ?? (space > 0 ? space : 200);
     chunks.push(rest.slice(0, cut));
@@ -42,6 +42,16 @@ export function stopSpeaking() {
   globalThis.speechSynthesis?.cancel();
 }
 
+const hasDevanagari = (text: string) => /[\u0900-\u097F]/.test(text);
+
+// False only when the device lists voices and none is Hindi: the list can be empty while it loads.
+export function hasHindiVoice() {
+  const voices = globalThis.speechSynthesis?.getVoices?.() ?? [];
+  return voices.length === 0 || voices.some((v) => v.lang.toLowerCase().startsWith("hi"));
+}
+
+export const canRead = (text: string) => !hasDevanagari(text) || hasHindiVoice();
+
 export function speak(text: string, onDone: () => void) {
   stopSpeaking();
   const mine = run;
@@ -53,7 +63,7 @@ export function speak(text: string, onDone: () => void) {
   };
   queued = speechChunks(text).map((chunk) => {
     const u = new SpeechSynthesisUtterance(chunk);
-    u.lang = "en-IN";
+    u.lang = hasDevanagari(text) ? "hi-IN" : "en-IN";
     u.onerror = () => {
       if (finish()) speechSynthesis.cancel();
     };

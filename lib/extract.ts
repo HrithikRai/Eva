@@ -1,13 +1,14 @@
+import { COPY } from "./copy";
 import { deriveFlag } from "./flag";
 import { extractReport as callModel } from "./model";
-import { RawExtractionSchema, type ReportValue, type Scan } from "./schema";
+import { RawExtractionSchema, type Lang, type ReportValue, type Scan } from "./schema";
 
 export class ExtractError extends Error {
   constructor(
     public status: number,
-    message: string,
+    public key: keyof typeof COPY.en.errors,
   ) {
-    super(message);
+    super(COPY.en.errors[key]);
   }
 }
 
@@ -18,36 +19,36 @@ export type Extraction = {
   scan?: Scan;
 };
 
-const NO_RESULTS = "I couldn't find any results in this report.";
 const clean = (s: string | null) => s?.trim() || null;
 
-type Model = (bytes: Uint8Array, mediaType: string) => Promise<unknown>;
+type Model = (bytes: Uint8Array, mediaType: string, lang?: Lang) => Promise<unknown>;
 
 function mapModelError(e: unknown): ExtractError {
   const status = (e as { statusCode?: number })?.statusCode;
-  if (status === 429) return new ExtractError(429, "Eva is busy, try again in a minute.");
+  if (status === 429) return new ExtractError(429, "busy");
   if (status === 401 || status === 403 || status === 404 || /api key/i.test((e as Error)?.message ?? ""))
-    return new ExtractError(500, "Eva isn't configured.");
-  if (status === 400) return new ExtractError(422, "Couldn't read this file.");
-  return new ExtractError(502, "Eva couldn't read this report. Please try again.");
+    return new ExtractError(500, "notConfigured");
+  if (status === 400) return new ExtractError(422, "unreadable");
+  return new ExtractError(502, "readFailed");
 }
 
 export async function extractValues(
   bytes: Uint8Array,
   mediaType: string,
   model: Model = callModel,
+  lang?: Lang,
 ): Promise<Extraction> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let out: unknown;
     try {
-      out = await model(bytes, mediaType);
+      out = await model(bytes, mediaType, lang);
     } catch (e) {
       throw mapModelError(e);
     }
     const parsed = RawExtractionSchema.safeParse(out);
     if (!parsed.success) continue;
     const { kind, reportDate, summary, values, scan } = parsed.data;
-    if (kind === "other") throw new ExtractError(422, "This doesn't look like a lab report or a scan.");
+    if (kind === "other") throw new ExtractError(422, "notReport");
     if (kind !== "lab") {
       if (!scan) continue;
       const base = { type: clean(scan.type), bodyPart: clean(scan.bodyPart), urgent: scan.urgent };
@@ -59,10 +60,10 @@ export async function extractValues(
       const findings = scan.findings
         .map((f) => ({ quote: f.quote.trim(), plain: clean(f.plain) }))
         .filter((f) => f.quote);
-      if (findings.length === 0) throw new ExtractError(422, NO_RESULTS);
+      if (findings.length === 0) throw new ExtractError(422, "noResults");
       return { reportDate, summary, values: [], scan: { source: "report", ...base, findings } };
     }
-    if (values.length === 0) throw new ExtractError(422, NO_RESULTS);
+    if (values.length === 0) throw new ExtractError(422, "noResults");
     return {
       reportDate,
       summary,
@@ -79,5 +80,5 @@ export async function extractValues(
       })),
     };
   }
-  throw new ExtractError(502, "Eva couldn't read this report. Please try again.");
+  throw new ExtractError(502, "readFailed");
 }

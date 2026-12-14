@@ -2,9 +2,9 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { CHAT_ERROR, CHAT_GREETING, CHAT_PRIVACY, CHAT_STARTERS, MIC_ERROR, MIC_ERRORS } from "@/lib/copy";
-import { SourceSchema, type ChatMessage, type ReportResponse, type Source } from "@/lib/schema";
-import { getRecognition, speak, stopSpeaking, unlockSpeech, type Recognition } from "@/lib/speech";
+import { COPY } from "@/lib/copy";
+import { SourceSchema, type ChatMessage, type Lang, type ReportResponse, type Source } from "@/lib/schema";
+import { canRead, getRecognition, speak, stopSpeaking, unlockSpeech, type Recognition } from "@/lib/speech";
 import Eva from "./eva";
 
 function parseSources(json: string | undefined): Source[] {
@@ -39,12 +39,14 @@ function Reply({ content, sources = [] }: { content: string; sources?: Source[] 
 }
 
 type Props = {
+  lang: Lang;
   reports: ReportResponse[];
   messages: ChatMessage[];
   onMessages: (messages: ChatMessage[]) => void;
 };
 
-export default function Chat({ reports, messages, onMessages }: Props) {
+export default function Chat({ lang, reports, messages, onMessages }: Props) {
+  const t = COPY[lang];
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,6 +56,13 @@ export default function Chat({ reports, messages, onMessages }: Props) {
   const [speaking, setSpeaking] = useState<number | null>(null); // index of the reply being read
   const [listening, setListening] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [shownLang, setShownLang] = useState(lang);
+  // Stored error text is in the old language: drop it, the defaults below follow the switch.
+  if (shownLang !== lang) {
+    setShownLang(lang);
+    setError(null);
+    setMicError(null);
+  }
   const recRef = useRef<Recognition | null>(null); // non-null while listening
   const dictated = useRef(false); // the text in the box used the mic
   const aloud = useRef(false); // read the reply to the last question, also after "Try again"
@@ -103,7 +112,7 @@ export default function Chat({ reports, messages, onMessages }: Props) {
     hush();
     setMicError(null);
     const rec = new Mic();
-    rec.lang = "en-IN";
+    rec.lang = lang === "hi" ? "hi-IN" : "en-IN";
     rec.interimResults = true;
     rec.continuous = false;
     const before = input.trimEnd();
@@ -114,7 +123,7 @@ export default function Chat({ reports, messages, onMessages }: Props) {
       setInput([before, heard].filter(Boolean).join(" ").slice(0, 2000));
     };
     rec.onerror = (e) => {
-      if (e.error !== "aborted") setMicError(MIC_ERRORS[e.error] ?? MIC_ERROR);
+      if (e.error !== "aborted") setMicError(t.MIC_ERRORS[e.error] ?? t.MIC_ERROR);
     };
     rec.onend = () => {
       recRef.current = null;
@@ -123,7 +132,7 @@ export default function Chat({ reports, messages, onMessages }: Props) {
     try {
       rec.start();
     } catch {
-      return setMicError(MIC_ERROR);
+      return setMicError(t.MIC_ERROR);
     }
     recRef.current = rec;
     setListening(true);
@@ -131,6 +140,9 @@ export default function Chat({ reports, messages, onMessages }: Props) {
 
   function read(i: number, content: string) {
     stopMic();
+    hush();
+    if (!canRead(content)) return setMicError(t.noHindiVoice);
+    setMicError(null);
     setSpeaking(i);
     speak(content, () => setSpeaking(null));
   }
@@ -154,12 +166,13 @@ export default function Chat({ reports, messages, onMessages }: Props) {
         headers: { "Content-Type": "application/json" },
         signal: ctrl.signal,
         body: JSON.stringify({
+          lang,
           messages: recent.map(({ role, content }) => ({ role, content: content.slice(0, role === "user" ? 2000 : 8000) })),
           reports: reports.map((r) => ({ reportDate: r.reportDate, values: r.values.slice(0, 200), scan: r.scan })),
         }),
       });
       if (!res.ok || !res.body) {
-        setError((await res.json()).error ?? CHAT_ERROR);
+        setError((await res.json()).error ?? t.CHAT_ERROR);
         return;
       }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -169,12 +182,12 @@ export default function Chat({ reports, messages, onMessages }: Props) {
         setPartial(all.split("\u001e")[0]);
       }
       const [content, json] = all.split("\u001e");
-      if (!content.trim()) return setError(CHAT_ERROR);
+      if (!content.trim()) return setError(t.CHAT_ERROR);
       onMessages([...history, { role: "assistant", content, sources: parseSources(json) }]);
       setAnnounce(content);
       if (aloud.current && canSpeak) read(history.length, content);
     } catch {
-      if (!ctrl.signal.aborted) setError(CHAT_ERROR);
+      if (!ctrl.signal.aborted) setError(t.CHAT_ERROR);
     } finally {
       abortRef.current = null;
       setBusy(false);
@@ -201,12 +214,12 @@ export default function Chat({ reports, messages, onMessages }: Props) {
         ref={openRef}
         onClick={() => { setOpen(true); dialogRef.current?.showModal(); }}
       >
-        Ask Eva
+        {t.askEva}
       </button>
       <dialog
         className="chat"
         ref={dialogRef}
-        aria-label="Ask Eva"
+        aria-label={t.askEva}
         onClose={() => {
           stopMic();
           hush();
@@ -219,14 +232,14 @@ export default function Chat({ reports, messages, onMessages }: Props) {
           <>
             <header className="chat-head">
               <Eva mood={busy ? "reading" : "idle"} size={44} />
-              <h2>Ask Eva</h2>
-              <button className="chat-close" type="button" aria-label="Close chat" onClick={() => dialogRef.current?.close()}>✕</button>
+              <h2>{t.askEva}</h2>
+              <button className="chat-close" type="button" aria-label={t.closeChat} onClick={() => dialogRef.current?.close()}>✕</button>
             </header>
             <div className="chat-log" ref={logRef}>
               {messages.length === 0 && (
                 <>
-                  <p className="bubble">{CHAT_GREETING}</p>
-                  {CHAT_STARTERS.map((q) => (
+                  <p className="bubble">{t.CHAT_GREETING}</p>
+                  {t.CHAT_STARTERS.map((q) => (
                     <button key={q} className="starter" type="button" onClick={() => send(q)}>{q}</button>
                   ))}
                 </>
@@ -238,21 +251,21 @@ export default function Chat({ reports, messages, onMessages }: Props) {
                   </div>
                   {canSpeak && m.role === "assistant" && (
                     <button className="listen" type="button" onClick={() => (speaking === i ? hush() : read(i, m.content))}>
-                      {speaking === i ? "Stop" : "Listen"}
+                      {speaking === i ? t.stop : t.listen}
                     </button>
                   )}
                 </Fragment>
               ))}
-              {busy && <div className="bubble"><p>{partial || "Thinking…"}</p></div>}
+              {busy && <div className="bubble"><p>{partial || t.thinking}</p></div>}
               {failed && (
                 <div className="chat-error" role="alert">
-                  <p>{error ?? CHAT_ERROR}</p>
-                  <button className="btn" type="button" onClick={() => !abortRef.current && ask(messages)}>Try again</button>
+                  <p>{error ?? t.CHAT_ERROR}</p>
+                  <button className="btn" type="button" onClick={() => !abortRef.current && ask(messages)}>{t.tryAgain}</button>
                 </div>
               )}
             </div>
             <p className="sr-only" aria-live="polite">{announce}</p>
-            <p className="mic-status" role="status">{listening ? "Listening…" : micError}</p>
+            <p className="mic-status" role="status">{listening ? t.listening : micError}</p>
             <form className="chat-form" onSubmit={(e) => { e.preventDefault(); send(input); }}>
               <input
                 value={input}
@@ -262,8 +275,8 @@ export default function Chat({ reports, messages, onMessages }: Props) {
                 }}
                 readOnly={listening}
                 maxLength={2000}
-                placeholder="Type a health question"
-                aria-label="Your question"
+                placeholder={t.placeholder}
+                aria-label={t.yourQuestion}
                 enterKeyHint="send"
               />
               {Mic && (
@@ -276,12 +289,12 @@ export default function Chat({ reports, messages, onMessages }: Props) {
                 >
                   <span aria-hidden="true">🎤</span>
                   {/* Not aria-label: "Speak your question" would also match the box's label "Your question". */}
-                  <span className="sr-only">{listening ? "Stop listening" : "Speak your question"}</span>
+                  <span className="sr-only">{listening ? t.stopListening : t.speakQuestion}</span>
                 </button>
               )}
-              <button className="btn" type="submit" disabled={busy}>Send</button>
+              <button className="btn" type="submit" disabled={busy}>{t.send}</button>
             </form>
-            <p className="chat-note">{CHAT_PRIVACY}</p>
+            <p className="chat-note">{t.CHAT_PRIVACY}</p>
           </>
         )}
       </dialog>

@@ -1,4 +1,5 @@
-import type { ChatRequest } from "@/lib/schema";
+import type { ChatRequest, Lang } from "@/lib/schema";
+import { HINDI_STYLE } from "./hindi";
 
 function scanData(scan: NonNullable<ChatRequest["reports"][number]["scan"]>) {
   const { type, bodyPart } = scan;
@@ -14,12 +15,16 @@ function scanData(scan: NonNullable<ChatRequest["reports"][number]["scan"]>) {
   };
 }
 
-export const chatPrompt = (reports: ChatRequest["reports"]) => `You are Eva, a warm, humble AI helper who answers health questions in plain words. You are not a doctor.
+export const chatPrompt = (reports: ChatRequest["reports"], lang?: Lang) => `You are Eva, a warm, humble AI helper who answers health questions in plain words. You are not a doctor.
 
 Voice:
 - Speak as "I" to the reader as "you". Plain words a senior can follow (about grade 6). Short answers, short sentences.
 - Plain text only: no markdown, no headings, no bold, no tables.
-- Gentle with worrying results: no alarm and no false comfort.
+- Gentle with worrying results: no alarm and no false comfort.${
+  lang === "hi"
+    ? `\n- Reply in Hindi, even if the question is typed in English. searchMedical arguments stay in English.\n${HINDI_STYLE}`
+    : ""
+}
 
 Rules:
 - If the message describes emergency warning signs (chest pain, trouble breathing, fainting, heavy bleeding and the like), your first sentence tells them to get medical help now.

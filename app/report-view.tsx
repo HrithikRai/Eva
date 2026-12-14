@@ -2,19 +2,17 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  DISCLAIMER, FALLBACK_NOTE, SCAN_FALLBACK_NOTE, SCAN_LABEL, SCAN_MUST_READ, SCAN_URGENT_IMAGE, SCAN_URGENT_REPORT,
-  URGENT_SUMMARY_LINE, URGENT_TEXT, areaLine, factsLine, scanLine,
-} from "@/lib/copy";
+import { COPY } from "@/lib/copy";
 import { groupValues, moodFor, rangePosition } from "@/lib/report-layout";
-import type { ExplainedValue, ReportResponse } from "@/lib/schema";
+import type { ExplainedValue, Lang, ReportResponse } from "@/lib/schema";
 import Eva from "./eva";
 
-function Card({ v, delay, reduce }: { v: ExplainedValue; delay: number; reduce: boolean }) {
+function Card({ v, delay, reduce, lang }: { v: ExplainedValue; delay: number; reduce: boolean; lang: Lang }) {
+  const t = COPY[lang];
   const [open, setOpen] = useState(v.urgent);
   const id = useId();
   const pos = rangePosition(v);
-  const rangeText = v.range ? `Range: ${v.range.text}` : "No range given in your report";
+  const rangeText = v.range ? t.range(v.range.text) : t.noRange;
   return (
     <motion.article
       className="card"
@@ -23,13 +21,13 @@ function Card({ v, delay, reduce }: { v: ExplainedValue; delay: number; reduce: 
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay, duration: 0.3 }}
     >
-      {v.urgent && <p className="urgent-banner"><span aria-hidden="true">⚠</span> {URGENT_TEXT}</p>}
+      {v.urgent && <p className="urgent-banner"><span aria-hidden="true">⚠</span> {t.URGENT_TEXT}</p>}
       <h3>
         <button className="card-head" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           <span className="card-top">
             <span className="card-name">{v.name}</span>
             <span>
-              {v.flag !== "unknown" && <span className="chip" data-flag={v.flag} data-urgent={v.urgent}>{v.flag}</span>}
+              {v.flag !== "unknown" && <span className="chip" data-flag={v.flag} data-urgent={v.urgent}>{t.flags[v.flag]}</span>}
               <span className="chevron" aria-hidden="true">▾</span>
             </span>
           </span>
@@ -55,12 +53,12 @@ function Card({ v, delay, reduce }: { v: ExplainedValue; delay: number; reduce: 
           >
             <div className="card-body">
               <div className="facts">
-                <h4>What your report says</h4>
-                <p>{factsLine(v)}</p>
+                <h4>{t.saysFacts}</h4>
+                <p>{t.factsLine(v)}</p>
               </div>
               {(v.aboutTest || v.generalContext) && (
                 <div className="context">
-                  <h4>Good to know (general information)</h4>
+                  <h4>{t.goodToKnow}</h4>
                   {v.aboutTest && <p>{v.aboutTest}</p>}
                   {v.generalContext && <p>{v.generalContext}</p>}
                 </div>
@@ -73,7 +71,10 @@ function Card({ v, delay, reduce }: { v: ExplainedValue; delay: number; reduce: 
   );
 }
 
-export default function ReportView({ report, number, takeFocus }: { report: ReportResponse; number: number; takeFocus: boolean }) {
+type Props = { report: ReportResponse; lang: Lang; number: number; takeFocus: boolean };
+
+export default function ReportView({ report, lang, number, takeFocus }: Props) {
+  const t = COPY[lang];
   const reduce = useReducedMotion() ?? false;
   const summaryRef = useRef<HTMLDivElement>(null);
   const anyUrgent = report.values.some((v) => v.urgent);
@@ -86,32 +87,32 @@ export default function ReportView({ report, number, takeFocus }: { report: Repo
   }, [takeFocus]);
   let n = 0;
   return (
-    <section aria-label={`Report ${number}`}>
-      <h2 className="report-title">Report {number}{report.reportDate && ` · ${report.reportDate}`}</h2>
-      <p className="disclaimer">{DISCLAIMER}</p>
+    <section aria-label={t.report(number)}>
+      <h2 className="report-title">{t.report(number)}{report.reportDate && ` · ${report.reportDate}`}</h2>
+      <p className="disclaimer">{t.DISCLAIMER}</p>
       {scan?.urgent && (
         <p className="urgent-banner scan-urgent">
-          <span aria-hidden="true">⚠</span> {image ? SCAN_URGENT_IMAGE : SCAN_URGENT_REPORT}
+          <span aria-hidden="true">⚠</span> {image ? t.SCAN_URGENT_IMAGE : t.SCAN_URGENT_REPORT}
         </p>
       )}
       <div className={report.explained ? "summary" : "callout"} ref={summaryRef} tabIndex={-1} data-testid={report.explained && !image ? "summary" : undefined}>
         <Eva mood={moodFor({ report })} size={72} />
         {image ? (
           <div>
-            <h2>{SCAN_LABEL}</h2>
-            <p>{scanLine(image.type, image.bodyPart)}</p>
-            {image.visible.length > 0 && <p>It appears to show: {image.visible.join(", ")}.</p>}
-            {image.hasAreaToAsk && <p>{areaLine(image.areaToAsk)}</p>}
-            <p>{SCAN_MUST_READ}</p>
+            <h2>{t.SCAN_LABEL}</h2>
+            <p>{t.scanLine(image.type, image.bodyPart)}</p>
+            {image.visible.length > 0 && <p>{t.visibleLine(image.visible)}</p>}
+            {image.hasAreaToAsk && <p>{t.areaLine(image.areaToAsk)}</p>}
+            <p>{t.SCAN_MUST_READ}</p>
           </div>
         ) : report.explained ? (
           <div>
-            <h2>Here&apos;s what I found</h2>
+            <h2>{t.found}</h2>
             <p>{report.summary}</p>
-            {anyUrgent && <p className="urgent-line">{URGENT_SUMMARY_LINE}</p>}
+            {anyUrgent && <p className="urgent-line">{t.URGENT_SUMMARY_LINE}</p>}
           </div>
         ) : (
-          <p role="note">{scan ? SCAN_FALLBACK_NOTE : FALLBACK_NOTE}</p>
+          <p role="note">{scan ? t.SCAN_FALLBACK_NOTE : t.FALLBACK_NOTE}</p>
         )}
       </div>
       {scan?.source === "report" &&
@@ -119,12 +120,12 @@ export default function ReportView({ report, number, takeFocus }: { report: Repo
           <article className="card" key={i}>
             <div className="card-body scan-body">
               <div className="facts">
-                <h4>Your report says</h4>
+                <h4>{t.reportSays}</h4>
                 <p>“{f.quote}”</p>
               </div>
               {f.plain && (
                 <div className="context">
-                  <h4>In plain words</h4>
+                  <h4>{t.inPlainWords}</h4>
                   <p>{f.plain}</p>
                 </div>
               )}
@@ -133,13 +134,13 @@ export default function ReportView({ report, number, takeFocus }: { report: Repo
         ))}
       {groups.map((g) => (
         <div key={g.key}>
-          <h2 className="group-title">{g.title}</h2>
+          <h2 className="group-title">{t.groups[g.key]}</h2>
           {g.items.map(({ v, index }) => (
-            <Card key={index} v={v} delay={n++ * step} reduce={reduce} />
+            <Card key={index} v={v} lang={lang} delay={n++ * step} reduce={reduce} />
           ))}
         </div>
       ))}
-      <p className="disclaimer">{DISCLAIMER}</p>
+      <p className="disclaimer">{t.DISCLAIMER}</p>
     </section>
   );
 }

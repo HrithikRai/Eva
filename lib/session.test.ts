@@ -53,3 +53,10 @@ describe("session", () => {
     expect(() => clearSession()).not.toThrow();
   });
 });
+
+it("round-trips lang and translation", () => {
+  vi.stubGlobal("sessionStorage", memory());
+  const s = { reports: [{ ...report("a"), lang: "en" as const, translation: ["अ"] }], messages: [], lang: "hi" as const };
+  saveSession(s);
+  expect(loadSession()).toEqual(s);
+});

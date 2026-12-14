@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { speak, speechChunks, stopSpeaking } from "./speech";
+import { hasHindiVoice, speak, speechChunks, stopSpeaking } from "./speech";
 
 class Utterance {
   lang = "";
@@ -76,4 +76,26 @@ test("callbacks from a stopped or replaced run do nothing", () => {
   queue[1].onend!();
   expect(first).not.toHaveBeenCalled();
   expect(second).not.toHaveBeenCalled();
+});
+
+test("Devanagari is read with hi-IN", () => {
+  speak("आपका Hemoglobin कम है।", vi.fn());
+  expect(queue[0].lang).toBe("hi-IN");
+});
+
+test("long Hindi replies split at the danda", () => {
+  const chunks = speechChunks("यह वाक्य जगह भरने के लिए है। ".repeat(15));
+  expect(chunks.length).toBeGreaterThan(1);
+  expect(chunks.every((c) => c.endsWith("।"))).toBe(true);
+});
+
+test("a Hindi voice is missing only when voices are listed and none is Hindi", () => {
+  const voices = (list: string[]) =>
+    vi.stubGlobal("speechSynthesis", { getVoices: () => list.map((lang) => ({ lang })) });
+  voices([]);
+  expect(hasHindiVoice()).toBe(true);
+  voices(["en-IN"]);
+  expect(hasHindiVoice()).toBe(false);
+  voices(["en-IN", "hi_IN"]);
+  expect(hasHindiVoice()).toBe(true);
 });

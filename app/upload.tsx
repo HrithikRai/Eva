@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { compressImage } from "@/lib/compress-image";
-import { REPORT_LIMIT_NOTE, START_OVER_CONFIRM } from "@/lib/copy";
+import { COPY } from "@/lib/copy";
 import { moodFor } from "@/lib/report-layout";
-import { MAX_REPORTS, type Session } from "@/lib/schema";
+import { MAX_REPORTS, type Lang, type ReportResponse, type Session } from "@/lib/schema";
 import { addReport, clearSession, EMPTY_SESSION, loadSession, saveSession } from "@/lib/session";
+import { collectTexts, withTexts } from "@/lib/translate";
 import Chat from "./chat";
 import Eva from "./eva";
 import ReportView from "./report-view";
 
 const MAX_PDF = 4 * 1024 * 1024;
-const STAGES = ["Reading your report or scan…", "Looking at the details…", "Writing it in plain words…"];
+const LANGS: [Lang, string][] = [["en", "English"], ["hi", "हिंदी"]];
 
 export default function Upload() {
   const [session, setSession] = useState<Session>(EMPTY_SESSION);
@@ -26,6 +27,13 @@ export default function Upload() {
   const { reports, messages } = session;
   const full = reports.length >= MAX_REPORTS;
   const report = reports.at(-1);
+  const lang = session.lang ?? "en";
+  const t = COPY[lang];
+  const [failed, setFailed] = useState<ReportResponse[]>([]); // translations that failed, until "Try again"
+  const translating = useRef<AbortController | null>(null); // non-null while a translation runs
+  // Has model text, but none in the selected language yet.
+  const untranslated = (r: ReportResponse) => (r.lang ?? "en") !== lang && !r.translation && collectTexts(r).length > 0;
+  const pending = reports.find((r) => untranslated(r) && !failed.includes(r));
 
   // Storage is read after mount so the server and first client render match.
   useEffect(() => {
@@ -39,8 +47,38 @@ export default function Upload() {
   }, [loaded, session]);
 
   useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  // One report at a time. No abort on a language switch: a finished translation is kept.
+  useEffect(() => {
+    if (!pending || translating.current) return;
+    const ctrl = new AbortController();
+    translating.current = ctrl;
+    (async () => {
+      const sent = collectTexts(pending);
+      let texts: unknown;
+      try {
+        const res = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: JSON.stringify({ texts: sent, lang }),
+        });
+        if (res.ok) texts = (await res.json()).texts;
+      } catch {}
+      if (ctrl.signal.aborted) return;
+      translating.current = null;
+      if (Array.isArray(texts) && texts.length === sent.length) {
+        const translation = texts as string[];
+        setSession((s) => ({ ...s, reports: s.reports.map((r) => (r === pending ? { ...r, translation } : r)) }));
+      } else setFailed((f) => [...f, pending]);
+    })();
+  }, [pending, lang, session, failed]);
+
+  useEffect(() => {
     if (!loading) return;
-    const t = setInterval(() => setStage((s) => Math.min(s + 1, STAGES.length - 1)), 3000);
+    const t = setInterval(() => setStage((s) => Math.min(s + 1, 2)), 3000);
     return () => clearInterval(t);
   }, [loading]);
 
@@ -52,11 +90,11 @@ export default function Upload() {
     if (!file || loading || full) return;
     setError(null);
     if (file.type !== "application/pdf" && !file.type.startsWith("image/")) {
-      setError("Eva can read PDFs and photos of your report or scan. Please choose one of those.");
+      setError(t.badFile);
       return;
     }
     if (file.type === "application/pdf" && file.size > MAX_PDF) {
-      setError("This PDF is over 4 MB. Please upload a smaller file or a photo.");
+      setError(t.pdfTooBig);
       return;
     }
     setStage(0);
@@ -67,25 +105,29 @@ export default function Upload() {
       const upload = file.type.startsWith("image/") ? await compressImage(file) : file;
       const fd = new FormData();
       fd.set("file", upload);
+      fd.set("lang", lang);
       const res = await fetch("/api/extract", { method: "POST", body: fd, signal: ctrl.signal });
       const body = await res.json();
       if (ctrl.signal.aborted) return;
       if (res.ok) {
         setFresh(reports.length);
-        setSession((s) => addReport(s, body));
-      } else setError(body.error ?? "Something went wrong.");
+        setSession((s) => addReport(s, { ...body, lang }));
+      } else setError(body.error ?? t.somethingWrong);
     } catch {
-      if (!ctrl.signal.aborted) setError("Couldn't upload this file. Please try again.");
+      if (!ctrl.signal.aborted) setError(t.uploadFailed);
     } finally {
       setLoading(false);
     }
   }
 
   function startOver() {
-    if (!window.confirm(START_OVER_CONFIRM)) return;
+    if (!window.confirm(t.START_OVER_CONFIRM)) return;
+    translating.current?.abort();
+    translating.current = null;
+    setFailed([]);
     abortRef.current?.abort();
     clearSession();
-    setSession(EMPTY_SESSION);
+    setSession({ ...EMPTY_SESSION, lang: session.lang });
     setFresh(-1);
     setError(null);
     setLoading(false);
@@ -96,26 +138,60 @@ export default function Upload() {
 
   return (
     <>
+      <div className="lang-switch" role="group" aria-label="Language / भाषा">
+        {LANGS.map(([code, label]) => (
+          <button
+            key={code}
+            type="button"
+            lang={code}
+            aria-pressed={lang === code}
+            onClick={() => {
+              setError(null); // its text is in the old language
+              setSession((s) => ({ ...s, lang: code }));
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {home && (
         <div className="hero">
           <Eva mood={mood} />
-          <p className="hero-line">Hi, I&apos;m Eva. Show me your report or scan and I&apos;ll explain it in plain words.</p>
+          <p className="hero-line">{t.hero}</p>
         </div>
       )}
       {reports
-        .map((r, i) => <ReportView key={i} report={r} number={i + 1} takeFocus={i === fresh} />)
+        .map((r, i) => (
+          <Fragment key={i}>
+            {untranslated(r) &&
+              (failed.includes(r) ? (
+                <div className="translate-note" role="status">
+                  <p>{t.translateFailed}</p>
+                  <button className="btn" type="button" onClick={() => setFailed((f) => f.filter((x) => x !== r))}>{t.tryAgain}</button>
+                </div>
+              ) : (
+                <p className="translate-note" role="status">{t.translating}</p>
+              ))}
+            <ReportView
+              report={(r.lang ?? "en") !== lang && r.translation ? withTexts(r, r.translation) : r}
+              lang={lang}
+              number={i + 1}
+              takeFocus={i === fresh}
+            />
+          </Fragment>
+        ))
         .reverse()}
       {loading && (
         <div className="status">
           <Eva mood={mood} size={96} />
-          <p className="status-msg" aria-live="polite">{STAGES[stage]}</p>
+          <p className="status-msg" aria-live="polite">{t.stages[stage]}</p>
         </div>
       )}
       {error && !loading && (
         <div className="status error" role="alert" tabIndex={-1} ref={errorRef}>
           <Eva mood={mood} size={80} />
           <p>{error}</p>
-          <button className="btn" type="button" onClick={() => setError(null)}>Try again</button>
+          <button className="btn" type="button" onClick={() => setError(null)}>{t.tryAgain}</button>
         </div>
       )}
       {(home || loading || report) && (
@@ -133,28 +209,26 @@ export default function Upload() {
             disabled={loading || full}
             onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
           />
-          <strong>{report ? "Add another report or scan" : "Choose a report or scan"}</strong>
-          <span>{full ? REPORT_LIMIT_NOTE : "PDF or photo. Drop it here, or tap to use camera or gallery."}</span>
+          <strong>{report ? t.addAnother : t.choose}</strong>
+          <span>{full ? t.REPORT_LIMIT_NOTE : t.dropHint}</span>
         </label>
       )}
       {!report && (
         <>
-          <p className="notice">Your upload is sent to Google&apos;s Gemini to read it. Not medical advice.</p>
-          <p className="notice">Eva explains, your doctor decides.</p>
+          <p className="notice">{t.uploadNotice}</p>
+          <p className="notice">{t.decides}</p>
         </>
       )}
       {home && (
         <ol className="steps">
-          <li><span className="step-n">1</span>Upload your report or scan</li>
-          <li><span className="step-n">2</span>Eva explains it</li>
-          <li><span className="step-n">3</span>Ask your doctor</li>
+          {t.steps.map((s, i) => <li key={s}><span className="step-n">{i + 1}</span>{s}</li>)}
         </ol>
       )}
       {report && (
         <>
-          <p className="notice">Your upload was sent to Google&apos;s Gemini to read it.</p>
-          <button className="link-btn" type="button" onClick={startOver}>Start over</button>
-          <Chat reports={reports} messages={messages} onMessages={(m) => setSession((s) => ({ ...s, messages: m }))} />
+          <p className="notice">{t.sentNotice}</p>
+          <button className="link-btn" type="button" onClick={startOver}>{t.startOver}</button>
+          <Chat lang={lang} reports={reports} messages={messages} onMessages={(m) => setSession((s) => ({ ...s, messages: m }))} />
         </>
       )}
     </>

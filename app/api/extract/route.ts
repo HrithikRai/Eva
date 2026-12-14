@@ -1,6 +1,8 @@
+import { COPY } from "@/lib/copy";
 import { isGeminiKeyConfigured } from "@/lib/env";
 import { explain } from "@/lib/explain";
 import { ExtractError, extractValues } from "@/lib/extract";
+import { LangSchema } from "@/lib/schema";
 
 export const maxDuration = 60;
 
@@ -11,22 +13,21 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 
 // No logging here on purpose: report content must never reach logs.
 export async function POST(request: Request) {
-  if (!isGeminiKeyConfigured()) return fail(500, "Eva isn't configured.");
+  const form = await request.formData().catch(() => null);
+  const lang = LangSchema.catch("en").parse(form?.get("lang"));
+  const { errors } = COPY[lang];
+  if (!isGeminiKeyConfigured()) return fail(500, errors.notConfigured);
 
-  let file: unknown;
-  try {
-    file = (await request.formData()).get("file");
-  } catch {
-    return fail(400, "Please upload a file.");
-  }
-  if (!(file instanceof File) || file.size === 0) return fail(400, "Please upload a file.");
-  if (!TYPES.includes(file.type)) return fail(415, "Please upload a PDF or a JPEG/PNG/WebP image.");
-  if (file.size > MAX_BYTES) return fail(413, "File is too large (max 4 MB).");
+  const file = form?.get("file");
+  if (!(file instanceof File) || file.size === 0) return fail(400, errors.noFile);
+  if (!TYPES.includes(file.type)) return fail(415, errors.badType);
+  if (file.size > MAX_BYTES) return fail(413, errors.tooLarge);
 
   try {
-    return Response.json(explain(await extractValues(new Uint8Array(await file.arrayBuffer()), file.type)));
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return Response.json(explain(await extractValues(bytes, file.type, undefined, lang)));
   } catch (e) {
-    if (e instanceof ExtractError) return fail(e.status, e.message);
-    return fail(502, "Eva couldn't read this report. Please try again.");
+    if (e instanceof ExtractError) return fail(e.status, errors[e.key]);
+    return fail(502, errors.readFailed);
   }
 }

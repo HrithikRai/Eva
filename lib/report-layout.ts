@@ -1,9 +1,7 @@
 import type { ExplainedValue, ReportResponse } from "./schema";
 
 export type Mood = "idle" | "reading" | "happy" | "concerned";
-export type Group = { key: "attention" | "good" | "norange"; title: string; items: { v: ExplainedValue; index: number }[] };
-
-const TITLES = { attention: "Needs attention", good: "Looking good", norange: "No range to compare" } as const;
+export type Group = { key: "attention" | "good" | "norange"; items: { v: ExplainedValue; index: number }[] };
 
 // Groups keep input order; urgent items go first inside "attention". Empty groups are dropped.
 export function groupValues(values: ExplainedValue[]): Group[] {
@@ -15,7 +13,7 @@ export function groupValues(values: ExplainedValue[]): Group[] {
   buckets.attention.sort((a, b) => Number(b.v.urgent) - Number(a.v.urgent)); // stable sort
   return (Object.keys(buckets) as Group["key"][])
     .filter((key) => buckets[key].length)
-    .map((key) => ({ key, title: TITLES[key], items: buckets[key] }));
+    .map((key) => ({ key, items: buckets[key] }));
 }
 
 // Marker position 0..1 on the track (normal band is the middle 50%), or null when no bar can be drawn.
