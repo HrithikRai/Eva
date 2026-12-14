@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   description: "Eva explains your medical reports in plain language.",
 };
 
-export const viewport: Viewport = { themeColor: "#5b2fd6", colorScheme: "light" };
+export const viewport: Viewport = { themeColor: "#5b2fd6", colorScheme: "light", interactiveWidget: "resizes-content" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

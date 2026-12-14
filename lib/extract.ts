@@ -11,6 +11,12 @@ export class ExtractError extends Error {
   }
 }
 
+export type Extraction = {
+  reportDate: string | null;
+  summary: string | null;
+  values: (ReportValue & { urgent: boolean | null; aboutTest: string | null; generalContext: string | null })[];
+};
+
 type Model = (bytes: Uint8Array, mediaType: string) => Promise<unknown>;
 
 function mapModelError(e: unknown): ExtractError {
@@ -26,7 +32,7 @@ export async function extractValues(
   bytes: Uint8Array,
   mediaType: string,
   model: Model = callModel,
-): Promise<ReportValue[]> {
+): Promise<Extraction> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let out: unknown;
     try {
@@ -36,18 +42,25 @@ export async function extractValues(
     }
     const parsed = RawExtractionSchema.safeParse(out);
     if (!parsed.success) continue;
-    const { isLabReport, values } = parsed.data;
+    const { isLabReport, reportDate, summary, values } = parsed.data;
     if (!isLabReport || values.length === 0) {
       throw new ExtractError(422, "This doesn't look like a lab report. Scan support is coming later.");
     }
-    return values.map((r) => ({
-      name: r.name,
-      value: r.value,
-      numericValue: r.numericValue,
-      unit: r.unit,
-      range: r.rangeText ? { text: r.rangeText, low: r.rangeLow, high: r.rangeHigh } : null,
-      ...deriveFlag(r),
-    }));
+    return {
+      reportDate,
+      summary,
+      values: values.map((r) => ({
+        name: r.name,
+        value: r.value,
+        numericValue: r.numericValue,
+        unit: r.unit,
+        range: r.rangeText ? { text: r.rangeText, low: r.rangeLow, high: r.rangeHigh } : null,
+        ...deriveFlag(r),
+        urgent: r.urgent,
+        aboutTest: r.aboutTest,
+        generalContext: r.generalContext,
+      })),
+    };
   }
   throw new ExtractError(502, "Eva couldn't read this report. Please try again.");
 }

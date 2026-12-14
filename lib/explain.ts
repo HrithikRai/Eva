@@ -1,35 +1,17 @@
-import { explainValues as callModel } from "./model";
+import type { Extraction } from "./extract";
 import { findUnsafe } from "./safety";
-import { RawExplanationSchema, type ReportResponse, type ReportValue } from "./schema";
+import type { ReportResponse } from "./schema";
 
-type Model = (values: ReportValue[]) => Promise<unknown>;
-
-// Never throws: an explanation failure must not lose the extracted values.
-export async function explainValues(
-  values: ReportValue[],
-  model: Model = callModel,
-): Promise<ReportResponse> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let out: unknown;
-    try {
-      out = await model(values);
-    } catch {
-      break;
-    }
-    const parsed = RawExplanationSchema.safeParse(out);
-    if (!parsed.success || parsed.data.items.length !== values.length) continue;
-    const { summary, items } = parsed.data;
-    const texts = [summary, ...items.flatMap((i) => [i.aboutTest, i.generalContext])];
-    if (texts.some(findUnsafe)) continue;
-    return {
-      summary,
-      explained: true,
-      values: values.map((v, i) => ({ ...v, ...items[i] })),
-    };
-  }
+// All or nothing: one missing or unsafe text drops every explanation but keeps the values.
+export function explain({ reportDate, summary, values }: Extraction): ReportResponse {
+  const texts = [summary, ...values.flatMap((v) => [v.aboutTest, v.generalContext])];
+  const explained = values.every((v) => v.urgent !== null) && texts.every((t) => !!t && !findUnsafe(t));
   return {
-    summary: "",
-    explained: false,
-    values: values.map((v) => ({ ...v, urgent: false, aboutTest: null, generalContext: null })),
+    reportDate,
+    summary: explained ? summary! : "",
+    explained,
+    values: values.map((v) =>
+      explained ? { ...v, urgent: v.urgent! } : { ...v, urgent: false, aboutTest: null, generalContext: null },
+    ),
   };
 }

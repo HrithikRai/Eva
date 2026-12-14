@@ -6,12 +6,13 @@ const row = (o = {}) => ({
   name: "Hemoglobin", value: "9.1", numericValue: 9.1, unit: "g/dL",
   rangeText: "12-16", rangeLow: 12, rangeHigh: 16, printedFlag: null, ...o,
 });
-const good = { isLabReport: true, values: [row(), row({ name: "WBC", value: "Negative", numericValue: null, rangeText: null, rangeLow: null, rangeHigh: null })] };
+const good = { isLabReport: true, reportDate: "5 Mar 2026", summary: "Hi", values: [row(), row({ name: "WBC", value: "Negative", numericValue: null, rangeText: null, rangeLow: null, rangeHigh: null })] };
 const bytes = new Uint8Array([1]);
 
 describe("extractValues", () => {
   it("maps valid output in order", async () => {
-    const r = await extractValues(bytes, "application/pdf", async () => good);
+    const { values: r, reportDate, summary } = await extractValues(bytes, "application/pdf", async () => good);
+    expect([reportDate, summary]).toEqual(["5 Mar 2026", "Hi"]);
     expect(r.map((v) => v.name)).toEqual(["Hemoglobin", "WBC"]);
     expect(r[0]).toMatchObject({ flag: "low", flagSource: "computed", range: { text: "12-16", low: 12, high: 16 } });
     expect(r[1]).toMatchObject({ flag: "unknown", range: null });
@@ -19,8 +20,16 @@ describe("extractValues", () => {
 
   it("retries once after invalid output", async () => {
     const m = vi.fn().mockResolvedValueOnce({ junk: 1 }).mockResolvedValueOnce(good);
-    expect(await extractValues(bytes, "image/png", m)).toHaveLength(2);
+    expect((await extractValues(bytes, "image/png", m)).values).toHaveLength(2);
     expect(m).toHaveBeenCalledTimes(2);
+  });
+
+  it("missing explanation fields do not lose values or cost a second call", async () => {
+    const m = vi.fn().mockResolvedValue({ isLabReport: true, values: [row()] });
+    const r = await extractValues(bytes, "image/png", m);
+    expect(r).toMatchObject({ summary: null, reportDate: null });
+    expect(r.values[0]).toMatchObject({ name: "Hemoglobin", urgent: null, aboutTest: null, generalContext: null });
+    expect(m).toHaveBeenCalledTimes(1);
   });
 
   it("502 when invalid twice", async () => {

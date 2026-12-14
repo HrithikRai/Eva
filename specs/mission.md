@@ -25,11 +25,11 @@ Core principle: **Report says → Eva explains → Doctor decides.**
 - English first; Hindi later.
 
 ## Non-goals
-- No diagnosis, treatment advice or drug dosing.
+- Eva is not a doctor. Chat may discuss diagnosis and dosing as general information, cited when sources are found; the report explanation does not.
 - No definitive findings from image-only input.
 - No video (sonography etc.): not in the DPR beyond "multimodal expansion", and free-tier limits rule it out.
 - No accounts, no saved Health Vault, no server-side storage of reports.
-- No multi-report comparison, family profiles, payments, ABHA/ABDM integration (DPR later phases).
+- No multi-report comparison beyond the current browser session, no family profiles, payments, ABHA/ABDM integration (DPR later phases).
 - Not a medical device; the UI says so.
 
 ## Hard constraints

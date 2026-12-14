@@ -70,16 +70,19 @@ function Card({ v, delay, reduce }: { v: ExplainedValue; delay: number; reduce: 
   );
 }
 
-export default function ReportView({ report }: { report: ReportResponse }) {
+export default function ReportView({ report, number, takeFocus }: { report: ReportResponse; number: number; takeFocus: boolean }) {
   const reduce = useReducedMotion() ?? false;
   const summaryRef = useRef<HTMLDivElement>(null);
   const anyUrgent = report.values.some((v) => v.urgent);
   const groups = groupValues(report.values);
   const step = Math.min(0.08, 0.6 / Math.max(report.values.length, 1)); // total stagger <= 600 ms
-  useEffect(() => summaryRef.current?.focus(), []);
+  useEffect(() => {
+    if (takeFocus) summaryRef.current?.focus();
+  }, [takeFocus]);
   let n = 0;
   return (
-    <section>
+    <section aria-label={`Report ${number}`}>
+      <h2 className="report-title">Report {number}{report.reportDate && ` · ${report.reportDate}`}</h2>
       <p className="disclaimer">{DISCLAIMER}</p>
       <div className={report.explained ? "summary" : "callout"} ref={summaryRef} tabIndex={-1} data-testid={report.explained ? "summary" : undefined}>
         <Eva mood={moodFor({ report })} size={72} />

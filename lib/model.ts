@@ -1,12 +1,14 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { generateText, NoObjectGeneratedError, Output } from "ai";
-import { EXPLAIN_PROMPT } from "@/prompts/explain";
+import { generateText, isStepCount, NoObjectGeneratedError, Output, streamText, tool } from "ai";
+import { z } from "zod";
+import { chatPrompt } from "@/prompts/chat";
 import { EXTRACT_PROMPT } from "@/prompts/extract";
-import { RawExplanationSchema, RawExtractionSchema, type ReportValue } from "./schema";
+import { RawExtractionSchema, type ChatRequest, type Source } from "./schema";
+import { searchMedical } from "./sources";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
-// The only module that talks to a provider. Returns undefined when output fails schema validation.
+// The only module that talks to the model provider. Returns undefined when output fails schema validation.
 export async function extractReport(bytes: Uint8Array, mediaType: string): Promise<unknown> {
   const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   try {
@@ -14,6 +16,7 @@ export async function extractReport(bytes: Uint8Array, mediaType: string): Promi
       model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
       system: EXTRACT_PROMPT,
       output: Output.object({ schema: RawExtractionSchema }),
+      maxRetries: 0, // one request per upload; a retried 429 would also lose its status
       messages: [{ role: "user", content: [{ type: "file", data: bytes, mediaType }] }],
     });
     return output;
@@ -23,21 +26,58 @@ export async function extractReport(bytes: Uint8Array, mediaType: string): Promi
   }
 }
 
-// Receives only extracted values as JSON, never the file. Returns undefined on invalid output.
-export async function explainValues(values: ReportValue[]): Promise<unknown> {
+// Yields the reply as it arrives, then "\u001e" + sources JSON if a search found any. Throws on any failure.
+export async function* streamAnswer(
+  messages: ChatRequest["messages"],
+  reports: ChatRequest["reports"],
+  abortSignal?: AbortSignal,
+): AsyncGenerator<string> {
   const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
-  try {
-    const { output } = await generateText({
-      model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
-      system: EXPLAIN_PROMPT,
-      output: Output.object({ schema: RawExplanationSchema }),
-      prompt: JSON.stringify(
-        values.map(({ name, value, unit, range, flag }) => ({ name, value, unit, range: range?.text ?? null, flag })),
-      ),
-    });
-    return output;
-  } catch (e) {
-    if (NoObjectGeneratedError.isInstance(e)) return undefined;
-    throw e;
+  const sources: Source[] = [];
+  const { stream } = streamText({
+    model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
+    instructions: chatPrompt(reports),
+    messages,
+    tools: {
+      searchMedical: tool({
+        description:
+          "Search MedlinePlus and PubMed. Only for explicit questions about a medicine, a dose or a diagnosis. Medical terms only, never personal details.",
+        inputSchema: z.object({
+          topic: z.string().describe("Short health topic, e.g. 'iron deficiency anemia'"),
+          research: z.string().describe("PubMed search terms, e.g. 'oral iron dose adults'"),
+        }),
+        execute: async ({ topic, research }) => {
+          const found = await searchMedical(topic, research);
+          const start = sources.length;
+          sources.push(...found.map(({ title, url }) => ({ title, url })));
+          return {
+            howToCite: "Put the result's number, like [1], right after each sentence it supports.",
+            results: found.map(({ title, excerpt }, i) => ({ n: start + i + 1, title, excerpt })),
+          };
+        },
+      }),
+    },
+    stopWhen: isStepCount(2),
+    prepareStep: ({ stepNumber }) => (stepNumber > 0 ? { toolChoice: "none" as const } : undefined),
+    maxRetries: 0,
+    abortSignal,
+    onError: () => {}, // the SDK's default logs the error, which holds the request
+  });
+  let wrote = false;
+  let gap = "";
+  for await (const part of stream) {
+    if (part.type === "error") throw part.error;
+    if (part.type === "abort") throw new Error("aborted");
+    if (part.type === "finish-step") {
+      // Anything else (length, filter, error) means the reply stopped part way.
+      if (part.finishReason !== "stop" && part.finishReason !== "tool-calls") throw new Error("cut off");
+      if (wrote) gap = "\n\n";
+    }
+    if (part.type === "text-delta" && part.text) {
+      yield gap + part.text;
+      wrote = true;
+      gap = "";
+    }
   }
+  if (wrote && sources.length) yield `\u001e${JSON.stringify(sources)}`;
 }

@@ -19,3 +19,15 @@ export function factsLine(v: ReportValue): string {
       : `it is ${v.flag} compared with the range in your report`;
   return `Your result is ${val}; the range in your report is ${v.range.text}, and ${how}.`;
 }
+
+export const CHAT_GREETING = "Hi, ask me about your results or any other health question.";
+export const CHAT_STARTERS = [
+  "Explain my results simply",
+  "Which results need attention?",
+  "What does a reference range mean?",
+];
+export const CHAT_PRIVACY =
+  "Your messages and report values are sent to Google's Gemini. For medicine or diagnosis questions, medical terms are searched at the US National Library of Medicine.";
+export const CHAT_ERROR = "Eva couldn't answer just now.";
+export const REPORT_LIMIT_NOTE = "You've added 5 reports, the most for one visit. Start over to add new ones.";
+export const START_OVER_CONFIRM = "Start over? This clears your reports and chat.";

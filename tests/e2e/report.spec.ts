@@ -16,7 +16,7 @@ async function upload(page: Page, body: object, status = 200, delay = 0) {
   await page.locator("input[type=file]").setInputFiles("tests/fixtures/sample-report.pdf");
 }
 
-const summary = { summary: "I'm an AI, not a doctor. Good news overall.", explained: true, values };
+const summary = { reportDate: null, summary: "I'm an AI, not a doctor. Good news overall.", explained: true, values };
 
 test("explained report", async ({ page }) => {
   await upload(page, summary);
@@ -50,7 +50,7 @@ test("keyboard expands a card", async ({ page }) => {
 
 test("all normal and unknown range: no urgent UI, no range bar", async ({ page }) => {
   const unknown = { ...base, name: "Unk Test", value: "Negative", numericValue: null, range: null, flag: "unknown", flagSource: "none", urgent: false, aboutTest: "About.", generalContext: "No range was given." };
-  await upload(page, { summary: "I'm an AI. All good.", explained: true, values: [values[0], unknown] });
+  await upload(page, { reportDate: null, summary: "I'm an AI. All good.", explained: true, values: [values[0], unknown] });
   await expect(page.locator("article")).toHaveCount(2);
   await expect(page.getByText("see a doctor promptly")).toHaveCount(0);
   await expect(page.getByText("No range given in your report")).toHaveCount(1); // header only; facts are collapsed
@@ -60,7 +60,7 @@ test("all normal and unknown range: no urgent UI, no range bar", async ({ page }
 
 test("explanation failed still shows values", async ({ page }) => {
   const plain = values.map((v) => ({ ...v, urgent: false, aboutTest: null, generalContext: null }));
-  await upload(page, { summary: "", explained: false, values: plain });
+  await upload(page, { reportDate: null, summary: "", explained: false, values: plain });
   await expect(page.getByText("I couldn't write the explanations this time")).toBeVisible();
   await expect(page.locator("article")).toHaveCount(3);
   await expect(page.getByText("Good to know")).toHaveCount(0);

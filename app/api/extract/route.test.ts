@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/model", () => ({ extractReport: vi.fn(), explainValues: vi.fn() }));
-import { explainValues, extractReport } from "@/lib/model";
+vi.mock("@/lib/model", () => ({ extractReport: vi.fn() }));
+import { extractReport } from "@/lib/model";
 import { POST } from "./route";
 
 const model = vi.mocked(extractReport);
-const explain = vi.mocked(explainValues);
 const SECRET = "SecretAnalyteXYZ";
 const out = {
   isLabReport: true,
@@ -22,7 +21,6 @@ const pdf = (n = 10) => new File([new Uint8Array(n)], "r.pdf", { type: "applicat
 beforeEach(() => {
   vi.stubEnv("GEMINI_API_KEY", "k");
   model.mockReset();
-  explain.mockReset();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -47,18 +45,22 @@ describe("POST /api/extract", () => {
     expect((await send(pdf())).status).toBe(502);
   });
 
-  it("200 explained shape", async () => {
-    model.mockResolvedValue(out);
-    explain.mockResolvedValue({ summary: "Hi", items: [{ urgent: true, aboutTest: "a", generalContext: "b" }] });
+  it("200 explained shape from one model call", async () => {
+    model.mockResolvedValue({
+      ...out,
+      reportDate: "5 Mar 2026",
+      summary: "Hi",
+      values: [{ ...out.values[0], urgent: true, aboutTest: "a", generalContext: "b" }],
+    });
     const body = await (await send(pdf())).json();
-    expect(body).toMatchObject({ summary: "Hi", explained: true });
+    expect(body).toMatchObject({ summary: "Hi", explained: true, reportDate: "5 Mar 2026" });
     expect(body.values[0]).toMatchObject({ name: SECRET, urgent: true, aboutTest: "a", generalContext: "b" });
+    expect(model).toHaveBeenCalledTimes(1);
   });
 
-  it("explain not called when extraction fails", async () => {
+  it("422 when it is not a lab report", async () => {
     model.mockResolvedValue({ isLabReport: false, values: [] });
     expect((await send(pdf())).status).toBe(422);
-    expect(explain).not.toHaveBeenCalled();
   });
 
   it("200 shape, and nothing is logged", async () => {

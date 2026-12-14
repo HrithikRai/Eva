@@ -50,7 +50,7 @@ describe("rangePosition", () => {
 });
 
 describe("moodFor", () => {
-  const rep = (values: ExplainedValue[], explained = true): ReportResponse => ({ summary: "s", explained, values });
+  const rep = (values: ExplainedValue[], explained = true): ReportResponse => ({ reportDate: null, summary: "s", explained, values });
   it("maps states", () => {
     expect(moodFor(null)).toBe("idle");
     expect(moodFor("loading")).toBe("reading");

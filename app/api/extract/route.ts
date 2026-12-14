@@ -1,5 +1,5 @@
 import { isGeminiKeyConfigured } from "@/lib/env";
-import { explainValues } from "@/lib/explain";
+import { explain } from "@/lib/explain";
 import { ExtractError, extractValues } from "@/lib/extract";
 
 export const maxDuration = 60;
@@ -24,8 +24,7 @@ export async function POST(request: Request) {
   if (file.size > MAX_BYTES) return fail(413, "File is too large (max 4 MB).");
 
   try {
-    const values = await extractValues(new Uint8Array(await file.arrayBuffer()), file.type);
-    return Response.json(await explainValues(values));
+    return Response.json(explain(await extractValues(new Uint8Array(await file.arrayBuffer()), file.type)));
   } catch (e) {
     if (e instanceof ExtractError) return fail(e.status, e.message);
     return fail(502, "Eva couldn't read this report. Please try again.");
