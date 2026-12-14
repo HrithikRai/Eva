@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { COPY } from "@/lib/copy";
+import { netError, TIMEOUT_MS } from "@/lib/limit";
 import { SourceSchema, type ChatMessage, type Lang, type ReportResponse, type Source } from "@/lib/schema";
 import { canRead, getRecognition, speak, stopSpeaking, unlockSpeech, type Recognition } from "@/lib/speech";
 import Eva from "./eva";
@@ -158,6 +159,7 @@ export default function Chat({ lang, reports, messages, onMessages }: Props) {
     setPartial("");
     setError(null);
     setAnnounce("");
+    const timer = setTimeout(() => ctrl.abort("timeout"), TIMEOUT_MS);
     try {
       const recent = history.slice(-10);
       while (recent[0]?.role === "assistant") recent.shift();
@@ -171,6 +173,7 @@ export default function Chat({ lang, reports, messages, onMessages }: Props) {
           reports: reports.map((r) => ({ reportDate: r.reportDate, values: r.values.slice(0, 200), scan: r.scan })),
         }),
       });
+      if (res.status === 504) return setError(t.timedOut); // the body is not JSON
       if (!res.ok || !res.body) {
         setError((await res.json()).error ?? t.CHAT_ERROR);
         return;
@@ -187,8 +190,10 @@ export default function Chat({ lang, reports, messages, onMessages }: Props) {
       setAnnounce(content);
       if (aloud.current && canSpeak) read(history.length, content);
     } catch {
-      if (!ctrl.signal.aborted) setError(t.CHAT_ERROR);
+      const why = netError(ctrl.signal, t, t.CHAT_ERROR);
+      if (why) setError(why);
     } finally {
+      clearTimeout(timer);
       abortRef.current = null;
       setBusy(false);
       setPartial("");
@@ -294,7 +299,7 @@ export default function Chat({ lang, reports, messages, onMessages }: Props) {
               )}
               <button className="btn" type="submit" disabled={busy}>{t.send}</button>
             </form>
-            <p className="chat-note">{t.CHAT_PRIVACY}</p>
+            <p className="chat-note" tabIndex={0}>{t.CHAT_PRIVACY}</p>
           </>
         )}
       </dialog>

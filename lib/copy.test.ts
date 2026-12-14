@@ -74,3 +74,13 @@ describe("Hindi copy", () => {
       expect(findUnsafe(t)).toBeNull();
   });
 });
+
+describe("limit, network and crash copy", () => {
+  it.each(["en", "hi"] as const)("exists and is safe in %s", (lang) => {
+    const c = COPY[lang];
+    for (const t of [c.errors.busyToday, c.offline, c.timedOut, c.crashTitle, c.crashText, c.notFound, c.goHome]) {
+      expect(t).toBeTruthy();
+      expect(findUnsafe(t)).toBeNull();
+    }
+  });
+});

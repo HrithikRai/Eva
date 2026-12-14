@@ -1,5 +1,6 @@
 import { COPY } from "./copy";
 import { deriveFlag } from "./flag";
+import { limitKey } from "./limit";
 import { extractReport as callModel } from "./model";
 import { RawExtractionSchema, type Lang, type ReportValue, type Scan } from "./schema";
 
@@ -25,7 +26,8 @@ type Model = (bytes: Uint8Array, mediaType: string, lang?: Lang) => Promise<unkn
 
 function mapModelError(e: unknown): ExtractError {
   const status = (e as { statusCode?: number })?.statusCode;
-  if (status === 429) return new ExtractError(429, "busy");
+  const limit = limitKey(e);
+  if (limit) return new ExtractError(429, limit);
   if (status === 401 || status === 403 || status === 404 || /api key/i.test((e as Error)?.message ?? ""))
     return new ExtractError(500, "notConfigured");
   if (status === 400) return new ExtractError(422, "unreadable");

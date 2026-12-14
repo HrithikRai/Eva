@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({ model: undefined as unknown }));
 vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: () => () => h.model }));
 vi.mock("@/lib/sources", () => ({ searchMedical: vi.fn() }));
 import { searchMedical } from "@/lib/sources";
+import { COPY } from "@/lib/copy";
 import { chatPrompt } from "@/prompts/chat";
 import { POST } from "./route";
 
@@ -55,6 +56,8 @@ const send = (b: unknown) =>
   POST(new Request("http://x/api/chat", { method: "POST", body: typeof b === "string" ? b : JSON.stringify(b) }));
 const rateLimit = () => Object.assign(new Error(SECRET), { statusCode: 429 });
 
+const daily = () => Object.assign(new Error(SECRET), { statusCode: 429, responseBody: "PerDay" });
+
 beforeEach(() => {
   vi.stubEnv("GEMINI_API_KEY", "k");
   search.mockReset();
@@ -89,6 +92,15 @@ describe("POST /api/chat", () => {
     const res = await send(body());
     expect(res.status).toBe(429);
     expect((await res.json()).error).toMatch(/busy/);
+  });
+
+  it("a daily limit says so, in the request's language, and logs nothing", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((n) => vi.spyOn(console, n));
+    model(daily());
+    const res = await send({ ...body(), lang: "hi" });
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe(COPY.hi.errors.busyToday);
+    expect(spies.flatMap((s) => s.mock.calls)).toEqual([]);
   });
 
   it("adds the Hindi block and answers errors in Hindi for lang=hi", async () => {

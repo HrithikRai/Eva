@@ -1,5 +1,6 @@
 import { COPY } from "@/lib/copy";
 import { isGeminiKeyConfigured } from "@/lib/env";
+import { limitKey } from "@/lib/limit";
 import { streamAnswer } from "@/lib/model";
 import { ChatRequestSchema, LangSchema } from "@/lib/schema";
 
@@ -22,8 +23,8 @@ export async function POST(request: Request) {
     // Waiting for the first text keeps a provider failure's HTTP status.
     first = await answer.next();
   } catch (e) {
-    if ((e as { statusCode?: number })?.statusCode === 429) return fail(429, errors.busy);
-    return fail(502, errors.chatFailed);
+    const limit = limitKey(e);
+    return limit ? fail(429, errors[limit]) : fail(502, errors.chatFailed);
   }
   if (first.done) return fail(502, errors.chatFailed);
 

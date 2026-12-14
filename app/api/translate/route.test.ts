@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/model", () => ({ translateTexts: vi.fn() }));
 import { translateTexts } from "@/lib/model";
+import { COPY } from "@/lib/copy";
 import { POST } from "./route";
 
 const model = vi.mocked(translateTexts);
@@ -49,5 +50,15 @@ describe("POST /api/translate", () => {
     model.mockResolvedValue([]);
     expect((await send(body)).status).toBe(502);
     expect(JSON.stringify(spies.flatMap((s) => s.mock.calls))).not.toContain(SECRET);
+  });
+
+  it("a daily limit says so, in the request's language, and logs nothing", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((n) => vi.spyOn(console, n));
+    model.mockRejectedValue(Object.assign(new Error(SECRET), { statusCode: 429, responseBody: "PerDay" }));
+    const res = await send(body);
+    expect(res.status).toBe(429);
+    expect((await res.json()).error).toBe(COPY.hi.errors.busyToday);
+    expect(spies.flatMap((s) => s.mock.calls)).toEqual([]);
+    spies.forEach((s) => s.mockRestore());
   });
 });

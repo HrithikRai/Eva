@@ -18,15 +18,88 @@ const usage = {
 };
 const finishReason = { unified: "stop" as const, raw: "STOP" };
 
-it("a rate limit costs one request and keeps its status", async () => {
-  const model = new MockLanguageModelV4({
-    doGenerate: async () => {
-      throw new APICallError({ message: "quota", url: "x", requestBodyValues: {}, statusCode: 429, isRetryable: true });
-    },
-  });
+const apiError = (statusCode: number, responseBody?: string) =>
+  new APICallError({ message: "quota", url: "x", requestBodyValues: {}, statusCode, responseBody, isRetryable: true });
+const failing = (e: Error) => {
+  const fail = async (): Promise<never> => {
+    throw e;
+  };
+  return new MockLanguageModelV4({ doGenerate: fail, doStream: fail });
+};
+const daily = () => apiError(429, "GenerateRequestsPerDayPerProjectPerModel");
+const minute = () => apiError(429, "GenerateRequestsPerMinutePerProjectPerModel");
+const answer = (delta: string) => ({
+  stream: convertArrayToReadableStream([
+    { type: "text-start" as const, id: "1" },
+    { type: "text-delta" as const, id: "1", delta },
+    { type: "text-end" as const, id: "1" },
+    { type: "finish" as const, finishReason, usage },
+  ]),
+});
+const chat = async () => {
+  let reply = "";
+  for await (const part of streamAnswer([{ role: "user", content: "Hi" }], [])) reply += part;
+  return reply;
+};
+
+it("both models rate limited: two requests, status 429", async () => {
+  const model = failing(minute());
+  const backup = failing(minute());
   h.model = model;
+  h.backup = backup;
   await expect(extractValues(new Uint8Array([1]), "application/pdf")).rejects.toMatchObject({ status: 429 });
   expect(model.doGenerateCalls).toHaveLength(1);
+  expect(backup.doGenerateCalls).toHaveLength(1);
+});
+
+it("a rate-limited model falls back to the backup for extraction and chat", async () => {
+  h.model = failing(minute());
+  h.backup = new MockLanguageModelV4({
+    doGenerate: async () => ({ content: [{ type: "text", text: '{"texts":["b"]}' }], finishReason, usage, warnings: [] }),
+    doStream: async () => answer("Hello."),
+  });
+  expect(await translateTexts(["a"], "hi")).toEqual(["b"]);
+  expect(await chat()).toBe("Hello.");
+});
+
+it("chat falls back when the second step is rate limited", async () => {
+  let step = 0;
+  h.model = new MockLanguageModelV4({
+    doStream: async () => {
+      if (step++) throw minute();
+      return {
+        stream: convertArrayToReadableStream([
+          { type: "tool-call" as const, toolCallId: "c", toolName: "searchMedical", input: "{}" },
+          { type: "finish" as const, finishReason: { unified: "tool-calls" as const, raw: "STOP" }, usage },
+        ]),
+      };
+    },
+  });
+  h.backup = new MockLanguageModelV4({ doStream: async () => answer("From the backup.") });
+  expect(await chat()).toBe("From the backup.");
+});
+
+const d = daily(), m = minute(), down = apiError(503), gone = apiError(404);
+it.each([
+  ["daily, daily", d, daily(), "backup"],
+  ["daily, per-minute", d, m, "backup"],
+  ["daily, 503", d, down, "backup"],
+  ["daily, 404", d, gone, "main"],
+  ["per-minute, daily", m, d, "main"],
+  ["per-minute, 404", m, gone, "main"],
+  ["503, daily", down, d, "main"],
+])("both fail (%s): reports the %s", async (_, main, second, which) => {
+  h.model = failing(main);
+  h.backup = failing(second);
+  await expect(translateTexts(["a"], "hi")).rejects.toBe(which === "main" ? main : second);
+});
+
+it("a 400 does not call the backup", async () => {
+  const backup = failing(minute());
+  h.model = failing(apiError(400));
+  h.backup = backup;
+  await expect(translateTexts(["a"], "hi")).rejects.toMatchObject({ statusCode: 400 });
+  expect(backup.doGenerateCalls).toHaveLength(0);
 });
 
 it("an overloaded model falls back to the backup when reading a report", async () => {

@@ -1,23 +1,30 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { APICallError, generateText, isStepCount, NoObjectGeneratedError, Output, streamText, tool, wrapLanguageModel } from "ai";
+import { generateText, isStepCount, NoObjectGeneratedError, Output, streamText, tool, wrapLanguageModel } from "ai";
 import { z } from "zod";
 import { chatPrompt } from "@/prompts/chat";
 import { EXTRACT_PROMPT } from "@/prompts/extract";
 import { HINDI_SAFETY, HINDI_STYLE } from "@/prompts/hindi";
 import { translatePrompt } from "@/prompts/translate";
+import { limitKey } from "./limit";
 import { RawExtractionSchema, type ChatRequest, type Lang, type Source } from "./schema";
 import { searchMedical } from "./sources";
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const BACKUP_MODEL = "gemini-3.1-flash-lite";
 
-// Gemini answers 503 when one model is overloaded; another model usually still works.
+// An overloaded (503) or rate-limited (429) model: another one usually still works.
 function geminiModel() {
   const google = createGoogleGenerativeAI({ apiKey: process.env.GEMINI_API_KEY });
   const backup = google(BACKUP_MODEL);
-  const onOverload = <T>(e: unknown, retry: () => T) => {
-    if (APICallError.isInstance(e) && e.statusCode === 503) return retry();
-    throw e;
+  const status = (e: unknown) => (e as { statusCode?: number })?.statusCode;
+  const orBackup = async <T>(e: unknown, retry: () => PromiseLike<T>) => {
+    if (status(e) !== 503 && !limitKey(e)) throw e;
+    try {
+      return await retry();
+    } catch (e2) {
+      // "Come back later" only when both are out; a backup that recovers sooner speaks for itself.
+      throw limitKey(e) === "busyToday" && (limitKey(e2) || status(e2) === 503) ? e2 : e;
+    }
   };
   return wrapLanguageModel({
     model: google(process.env.GEMINI_MODEL || DEFAULT_MODEL),
@@ -27,14 +34,14 @@ function geminiModel() {
         try {
           return await doGenerate();
         } catch (e) {
-          return onOverload(e, () => backup.doGenerate(params));
+          return orBackup(e, () => backup.doGenerate(params));
         }
       },
       wrapStream: async ({ doStream, params }) => {
         try {
           return await doStream();
         } catch (e) {
-          return onOverload(e, () => backup.doStream(params));
+          return orBackup(e, () => backup.doStream(params));
         }
       },
     },
