@@ -198,7 +198,7 @@ test("Start over while uploading cancels the upload", async ({ page }) => {
   await start(page);
   await page.route("**/api/extract", () => {}); // never answers
   await pick(page);
-  await expect(page.getByText("Reading your report…")).toBeVisible();
+  await expect(page.getByText("Reading your report or scan…")).toBeVisible();
   const aborted = page.waitForEvent("requestfailed", (r) => r.url().includes("/api/extract"));
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Start over" }).click();

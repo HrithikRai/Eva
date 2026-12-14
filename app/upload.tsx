@@ -11,7 +11,7 @@ import Eva from "./eva";
 import ReportView from "./report-view";
 
 const MAX_PDF = 4 * 1024 * 1024;
-const STAGES = ["Reading your report…", "Checking each value…", "Writing it in plain words…"];
+const STAGES = ["Reading your report or scan…", "Looking at the details…", "Writing it in plain words…"];
 
 export default function Upload() {
   const [session, setSession] = useState<Session>(EMPTY_SESSION);
@@ -52,7 +52,7 @@ export default function Upload() {
     if (!file || loading || full) return;
     setError(null);
     if (file.type !== "application/pdf" && !file.type.startsWith("image/")) {
-      setError("Eva can read PDFs and photos of your report. Please choose one of those.");
+      setError("Eva can read PDFs and photos of your report or scan. Please choose one of those.");
       return;
     }
     if (file.type === "application/pdf" && file.size > MAX_PDF) {
@@ -99,7 +99,7 @@ export default function Upload() {
       {home && (
         <div className="hero">
           <Eva mood={mood} />
-          <p className="hero-line">Hi, I&apos;m Eva. Show me your report and I&apos;ll explain it in plain words.</p>
+          <p className="hero-line">Hi, I&apos;m Eva. Show me your report or scan and I&apos;ll explain it in plain words.</p>
         </div>
       )}
       {reports
@@ -133,7 +133,7 @@ export default function Upload() {
             disabled={loading || full}
             onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }}
           />
-          <strong>{report ? "Add another report" : "Choose a report"}</strong>
+          <strong>{report ? "Add another report or scan" : "Choose a report or scan"}</strong>
           <span>{full ? REPORT_LIMIT_NOTE : "PDF or photo. Drop it here, or tap to use camera or gallery."}</span>
         </label>
       )}
@@ -145,7 +145,7 @@ export default function Upload() {
       )}
       {home && (
         <ol className="steps">
-          <li><span className="step-n">1</span>Upload your report</li>
+          <li><span className="step-n">1</span>Upload your report or scan</li>
           <li><span className="step-n">2</span>Eva explains it</li>
           <li><span className="step-n">3</span>Ask your doctor</li>
         </ol>

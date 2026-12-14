@@ -90,6 +90,8 @@ h1, h2, h3 { font-family: var(--font-head); line-height: 1.2; }
 .group-title { font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
 .card { background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); margin: 0.75rem 0; overflow: hidden; box-shadow: var(--shadow); }
 .card[data-urgent="true"] { border-color: var(--urgent-line); }
+.scan-urgent { border-radius: var(--radius); margin-bottom: 1rem; }
+.card-body.scan-body { padding-top: 1rem; }
 .urgent-banner { display: flex; gap: 0.5rem; align-items: flex-start; background: var(--urgent-bg); color: var(--urgent-ink); font-weight: 700; padding: 0.75rem 1rem; }
 .card-head { display: block; width: 100%; min-height: 56px; padding: 0.75rem 1rem; text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }

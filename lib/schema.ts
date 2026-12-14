@@ -15,13 +15,25 @@ export const RawValueSchema = z.object({
 // Explanation fields fall back to null so a missing one never loses the printed values.
 const text = z.string().nullable().catch(null);
 
+// Flat, no unions: Gemini's structured output is less reliable with them.
+const RawScanSchema = z.object({
+  type: text,
+  bodyPart: text,
+  urgent: z.boolean(),
+  findings: z.array(z.object({ quote: z.string(), plain: text })),
+  visible: z.array(z.string()),
+  hasAreaToAsk: z.boolean(),
+  areaToAsk: text,
+});
+
 export const RawExtractionSchema = z.object({
-  isLabReport: z.boolean(),
+  kind: z.enum(["lab", "scanReport", "scanImage", "other"]),
   reportDate: z.string().max(40).nullable().catch(null),
   summary: text,
   values: z.array(
     RawValueSchema.extend({ urgent: z.boolean().nullable().catch(null), aboutTest: text, generalContext: text }),
   ),
+  scan: RawScanSchema.nullable().catch(null),
 });
 
 export const ReportValueSchema = z.object({
@@ -50,7 +62,30 @@ export const ExplainedValueSchema = ReportValueSchema.extend({
   generalContext: z.string().nullable(),
 });
 
+export const SCAN_MAX = { text: 1000, findings: 50, visible: 20 };
+const bounded = z.string().max(SCAN_MAX.text);
+const scanBase = { type: bounded.nullable(), bodyPart: bounded.nullable(), urgent: z.boolean() };
+
+export const ScanSchema = z.discriminatedUnion("source", [
+  z.object({
+    source: z.literal("report"),
+    ...scanBase,
+    findings: z.array(z.object({ quote: bounded, plain: bounded.nullable() })).max(SCAN_MAX.findings),
+  }),
+  z.object({
+    source: z.literal("image"),
+    ...scanBase,
+    visible: z.array(bounded).max(SCAN_MAX.visible),
+    hasAreaToAsk: z.boolean(),
+    areaToAsk: bounded.nullable(),
+  }),
+]);
+
+export type Scan = z.infer<typeof ScanSchema>;
+
 export const ReportResponseSchema = z.object({
+  // Absent for lab reports, so sessions saved before scans still load.
+  scan: ScanSchema.optional(),
   reportDate: z.string().max(40).nullable(),
   summary: z.string(),
   explained: z.boolean(),
@@ -87,7 +122,13 @@ export const ChatRequestSchema = z.object({
     .max(20)
     .refine((m) => m.at(-1)?.role === "user"),
   reports: z
-    .array(z.object({ reportDate: z.string().max(40).nullable(), values: z.array(ReportValueSchema).max(200) }))
+    .array(
+      z.object({
+        reportDate: z.string().max(40).nullable(),
+        values: z.array(ReportValueSchema).max(200),
+        scan: ScanSchema.optional(),
+      }),
+    )
     .max(MAX_REPORTS),
 });
 

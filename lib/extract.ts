@@ -1,6 +1,6 @@
 import { deriveFlag } from "./flag";
 import { extractReport as callModel } from "./model";
-import { RawExtractionSchema, type ReportValue } from "./schema";
+import { RawExtractionSchema, type ReportValue, type Scan } from "./schema";
 
 export class ExtractError extends Error {
   constructor(
@@ -15,7 +15,11 @@ export type Extraction = {
   reportDate: string | null;
   summary: string | null;
   values: (ReportValue & { urgent: boolean | null; aboutTest: string | null; generalContext: string | null })[];
+  scan?: Scan;
 };
+
+const NO_RESULTS = "I couldn't find any results in this report.";
+const clean = (s: string | null) => s?.trim() || null;
 
 type Model = (bytes: Uint8Array, mediaType: string) => Promise<unknown>;
 
@@ -42,10 +46,23 @@ export async function extractValues(
     }
     const parsed = RawExtractionSchema.safeParse(out);
     if (!parsed.success) continue;
-    const { isLabReport, reportDate, summary, values } = parsed.data;
-    if (!isLabReport || values.length === 0) {
-      throw new ExtractError(422, "This doesn't look like a lab report. Scan support is coming later.");
+    const { kind, reportDate, summary, values, scan } = parsed.data;
+    if (kind === "other") throw new ExtractError(422, "This doesn't look like a lab report or a scan.");
+    if (kind !== "lab") {
+      if (!scan) continue;
+      const base = { type: clean(scan.type), bodyPart: clean(scan.bodyPart), urgent: scan.urgent };
+      if (kind === "scanImage") {
+        const visible = scan.visible.map((s) => s.trim()).filter(Boolean);
+        const image = { visible, hasAreaToAsk: scan.hasAreaToAsk, areaToAsk: clean(scan.areaToAsk) };
+        return { reportDate, summary: null, values: [], scan: { source: "image", ...base, ...image } };
+      }
+      const findings = scan.findings
+        .map((f) => ({ quote: f.quote.trim(), plain: clean(f.plain) }))
+        .filter((f) => f.quote);
+      if (findings.length === 0) throw new ExtractError(422, NO_RESULTS);
+      return { reportDate, summary, values: [], scan: { source: "report", ...base, findings } };
     }
+    if (values.length === 0) throw new ExtractError(422, NO_RESULTS);
     return {
       reportDate,
       summary,

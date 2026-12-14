@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({ model: undefined as unknown }));
 vi.mock("@ai-sdk/google", () => ({ createGoogleGenerativeAI: () => () => h.model }));
 vi.mock("@/lib/sources", () => ({ searchMedical: vi.fn() }));
 import { searchMedical } from "@/lib/sources";
+import { chatPrompt } from "@/prompts/chat";
 import { POST } from "./route";
 
 const search = vi.mocked(searchMedical);
@@ -106,6 +107,27 @@ describe("POST /api/chat", () => {
     expect(m.doStreamCalls[0].tools?.map((t) => t.name)).toEqual(["searchMedical"]);
     expect(JSON.stringify(m.doStreamCalls[0].prompt)).toContain(SECRET);
     expect(search).not.toHaveBeenCalled();
+  });
+
+  it("accepts written and image scans and sends both to the model", async () => {
+    const m = model(text("ok"));
+    const base = { type: "X-ray", bodyPart: "chest", urgent: false };
+    const res = await send({
+      messages: [user],
+      reports: [
+        { reportDate: null, values: [], scan: { source: "report", ...base, findings: [{ quote: "QuoteABC", plain: null }] } },
+        { reportDate: null, values: [], scan: { source: "image", ...base, visible: ["VisibleXYZ"], hasAreaToAsk: false, areaToAsk: null } },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const prompt = JSON.stringify(m.doStreamCalls[0].prompt);
+    expect(prompt).toContain("QuoteABC");
+    expect(prompt).toContain("VisibleXYZ");
+  });
+
+  it("marks an image as unconfirmed in the prompt data", () => {
+    const scan = { source: "image" as const, type: null, bodyPart: null, urgent: false, visible: [], hasAreaToAsk: false, areaToAsk: null };
+    expect(chatPrompt([{ reportDate: null, values: [], scan }])).toContain('"kind":"unconfirmed AI observation');
   });
 
   it("appends the sources block after a search, with tools off in the second request", async () => {

@@ -82,7 +82,7 @@ test("wrong file type shows friendly error", async ({ page }) => {
 
 test("loading state disables input and shows a message", async ({ page }) => {
   await upload(page, summary, 200, 1500);
-  await expect(page.getByText("Reading your report…")).toBeVisible();
+  await expect(page.getByText("Reading your report or scan…")).toBeVisible();
   await expect(page.locator("input[type=file]")).toBeDisabled();
   await expect(page.getByTestId("summary")).toBeVisible();
 });

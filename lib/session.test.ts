@@ -30,6 +30,14 @@ describe("session", () => {
     expect(loadSession()).toEqual(EMPTY_SESSION);
   });
 
+  it("round-trips a scan next to a report saved without one", () => {
+    vi.stubGlobal("sessionStorage", memory());
+    const scan = { source: "report" as const, type: null, bodyPart: null, urgent: false, findings: [{ quote: "q", plain: null }] };
+    const s = { reports: [report("old"), { ...report("new"), scan }], messages: [] };
+    saveSession(s);
+    expect(loadSession()).toEqual(s);
+  });
+
   it.each(["{not json", '{"reports":[{"old":true}],"messages":[]}', "null"])("discards %s", (raw) => {
     const store = memory();
     store.data.set("eva-session", raw);

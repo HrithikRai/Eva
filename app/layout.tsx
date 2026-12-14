@@ -16,7 +16,7 @@ const display = Fredoka({
 
 export const metadata: Metadata = {
   title: "Eva",
-  description: "Eva explains your medical reports in plain language.",
+  description: "Eva explains your medical reports and scans in plain language.",
 };
 
 export const viewport: Viewport = { themeColor: "#5b2fd6", colorScheme: "light", interactiveWidget: "resizes-content" };

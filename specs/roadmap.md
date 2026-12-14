@@ -16,7 +16,7 @@ Each item ships and tests on its own. Phase 1 is the thinnest end-to-end slice.
 
 ## Phase 3: Scans, trust, polish
 
-- [ ] 7. Scan image explanation: hedged, AI-observation wording, with or without a written report; never a definitive finding.
+- [x] 7. Scan image explanation: hedged, AI-observation wording, with or without a written report; never a definitive finding.
 - [ ] 8. Hindi support for explanation and voice.
 - [ ] 9. Mobile polish plus clear rate-limit and error states for the free tier.
 

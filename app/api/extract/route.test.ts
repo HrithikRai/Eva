@@ -7,7 +7,7 @@ import { POST } from "./route";
 const model = vi.mocked(extractReport);
 const SECRET = "SecretAnalyteXYZ";
 const out = {
-  isLabReport: true,
+  kind: "lab",
   values: [{ name: SECRET, value: "5", numericValue: 5, unit: "mg", rangeText: "1-3", rangeLow: 1, rangeHigh: 3, printedFlag: null }],
 };
 
@@ -59,8 +59,22 @@ describe("POST /api/extract", () => {
   });
 
   it("422 when it is not a lab report", async () => {
-    model.mockResolvedValue({ isLabReport: false, values: [] });
+    model.mockResolvedValue({ kind: "other", values: [] });
     expect((await send(pdf())).status).toBe(422);
+  });
+
+  it("image response has no summary, and nothing is logged", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m));
+    model.mockResolvedValue({
+      kind: "scanImage",
+      summary: SECRET,
+      values: [],
+      scan: { type: "X-ray", bodyPart: SECRET, urgent: false, findings: [], visible: [], hasAreaToAsk: false, areaToAsk: null },
+    });
+    const body = await (await send(pdf())).json();
+    expect(body).toMatchObject({ summary: "", values: [], scan: { source: "image" } });
+    expect(JSON.stringify(spies.flatMap((s) => s.mock.calls))).not.toContain(SECRET);
+    spies.forEach((s) => s.mockRestore());
   });
 
   it("200 shape, and nothing is logged", async () => {

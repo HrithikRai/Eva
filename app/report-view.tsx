@@ -2,7 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { DISCLAIMER, FALLBACK_NOTE, URGENT_SUMMARY_LINE, URGENT_TEXT, factsLine } from "@/lib/copy";
+import {
+  DISCLAIMER, FALLBACK_NOTE, SCAN_FALLBACK_NOTE, SCAN_LABEL, SCAN_MUST_READ, SCAN_URGENT_IMAGE, SCAN_URGENT_REPORT,
+  URGENT_SUMMARY_LINE, URGENT_TEXT, areaLine, factsLine, scanLine,
+} from "@/lib/copy";
 import { groupValues, moodFor, rangePosition } from "@/lib/report-layout";
 import type { ExplainedValue, ReportResponse } from "@/lib/schema";
 import Eva from "./eva";
@@ -76,6 +79,8 @@ export default function ReportView({ report, number, takeFocus }: { report: Repo
   const anyUrgent = report.values.some((v) => v.urgent);
   const groups = groupValues(report.values);
   const step = Math.min(0.08, 0.6 / Math.max(report.values.length, 1)); // total stagger <= 600 ms
+  const { scan } = report;
+  const image = scan?.source === "image" ? scan : null;
   useEffect(() => {
     if (takeFocus) summaryRef.current?.focus();
   }, [takeFocus]);
@@ -84,18 +89,48 @@ export default function ReportView({ report, number, takeFocus }: { report: Repo
     <section aria-label={`Report ${number}`}>
       <h2 className="report-title">Report {number}{report.reportDate && ` · ${report.reportDate}`}</h2>
       <p className="disclaimer">{DISCLAIMER}</p>
-      <div className={report.explained ? "summary" : "callout"} ref={summaryRef} tabIndex={-1} data-testid={report.explained ? "summary" : undefined}>
+      {scan?.urgent && (
+        <p className="urgent-banner scan-urgent">
+          <span aria-hidden="true">⚠</span> {image ? SCAN_URGENT_IMAGE : SCAN_URGENT_REPORT}
+        </p>
+      )}
+      <div className={report.explained ? "summary" : "callout"} ref={summaryRef} tabIndex={-1} data-testid={report.explained && !image ? "summary" : undefined}>
         <Eva mood={moodFor({ report })} size={72} />
-        {report.explained ? (
+        {image ? (
+          <div>
+            <h2>{SCAN_LABEL}</h2>
+            <p>{scanLine(image.type, image.bodyPart)}</p>
+            {image.visible.length > 0 && <p>It appears to show: {image.visible.join(", ")}.</p>}
+            {image.hasAreaToAsk && <p>{areaLine(image.areaToAsk)}</p>}
+            <p>{SCAN_MUST_READ}</p>
+          </div>
+        ) : report.explained ? (
           <div>
             <h2>Here&apos;s what I found</h2>
             <p>{report.summary}</p>
             {anyUrgent && <p className="urgent-line">{URGENT_SUMMARY_LINE}</p>}
           </div>
         ) : (
-          <p role="note">{FALLBACK_NOTE}</p>
+          <p role="note">{scan ? SCAN_FALLBACK_NOTE : FALLBACK_NOTE}</p>
         )}
       </div>
+      {scan?.source === "report" &&
+        scan.findings.map((f, i) => (
+          <article className="card" key={i}>
+            <div className="card-body scan-body">
+              <div className="facts">
+                <h4>Your report says</h4>
+                <p>“{f.quote}”</p>
+              </div>
+              {f.plain && (
+                <div className="context">
+                  <h4>In plain words</h4>
+                  <p>{f.plain}</p>
+                </div>
+              )}
+            </div>
+          </article>
+        ))}
       {groups.map((g) => (
         <div key={g.key}>
           <h2 className="group-title">{g.title}</h2>

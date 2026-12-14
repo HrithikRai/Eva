@@ -36,5 +36,7 @@ export function moodFor(state: UiState): Mood {
   if (state === "error") return "concerned";
   if (!state) return "idle";
   const { report } = state;
+  // A scan is never "happy": that would read as "normal".
+  if (report.scan) return report.scan.urgent || !report.explained ? "concerned" : "idle";
   return !report.explained || report.values.some((v) => v.urgent) ? "concerned" : "happy";
 }

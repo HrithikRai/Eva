@@ -155,7 +155,7 @@ export default function Chat({ reports, messages, onMessages }: Props) {
         signal: ctrl.signal,
         body: JSON.stringify({
           messages: recent.map(({ role, content }) => ({ role, content: content.slice(0, role === "user" ? 2000 : 8000) })),
-          reports: reports.map((r) => ({ reportDate: r.reportDate, values: r.values.slice(0, 200) })),
+          reports: reports.map((r) => ({ reportDate: r.reportDate, values: r.values.slice(0, 200), scan: r.scan })),
         }),
       });
       if (!res.ok || !res.body) {

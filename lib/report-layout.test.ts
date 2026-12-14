@@ -59,4 +59,12 @@ describe("moodFor", () => {
     expect(moodFor({ report: rep([mk("a")], false) })).toBe("concerned");
     expect(moodFor({ report: rep([mk("a")]) })).toBe("happy");
   });
+  it("is never happy for a scan, and concerned when urgent", () => {
+    const scan = (urgent: boolean): ReportResponse => ({
+      ...rep([]),
+      scan: { source: "image", type: null, bodyPart: null, urgent, visible: [], hasAreaToAsk: false, areaToAsk: null },
+    });
+    expect(moodFor({ report: scan(false) })).toBe("idle");
+    expect(moodFor({ report: scan(true) })).toBe("concerned");
+  });
 });

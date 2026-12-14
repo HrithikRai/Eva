@@ -33,14 +33,14 @@ it("an overloaded model falls back to the backup when reading a report", async (
   h.model = new MockLanguageModelV4({ doGenerate: overloaded });
   const backup = new MockLanguageModelV4({
     doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify({ isLabReport: false, reportDate: null, summary: null, values: [] }) }],
+      content: [{ type: "text", text: JSON.stringify({ kind: "other", reportDate: null, summary: null, values: [], scan: null }) }],
       finishReason,
       usage,
       warnings: [],
     }),
   });
   h.backup = backup;
-  // 422 "not a lab report" means the backup's answer was read.
+  // 422 "not a lab report or a scan" means the backup's answer was read.
   await expect(extractValues(new Uint8Array([1]), "application/pdf")).rejects.toMatchObject({ status: 422 });
   expect(backup.doGenerateCalls).toHaveLength(1);
 });
